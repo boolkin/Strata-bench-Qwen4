@@ -7,6 +7,29 @@
 <h1>Strata — Qwen4-35B-A3B на RTX 3070 8 ГБ</h1>
 <p class="sub">Universal one-shot bench: 6 задач, профили IQ4_XS / Compact / Balanced. 64K контекст, KV int8, MTP, <code>reasoning_effort=xhigh</code>, без лимита <code>max_tokens</code>. Фиксированные seed'ы. <a href="howto.html">Как мы подготовили модель →</a></p>
 
+<h2>Сетап</h2>
+<div class="card">
+<ul>
+  <li><b>GPU:</b> NVIDIA GeForce RTX 3070, 8 ГБ VRAM (GA104, sm_86), один слот.</li>
+  <li><b>CPU:</b> AMD Ryzen 9 5950X, 16 ядер / 32 потока.</li>
+  <li><b>RAM:</b> 30.3 ГБ (в bench занято ~24 ГБ), swap 8 ГБ.</li>
+  <li><b>Диск:</b> exFAT <code>/dev/nvme0n1p6</code> → <code>/mnt/EC9F-BCA7</code> (исходные GGUF и данные Strata).</li>
+  <li><b>Система:</b> Ubuntu 26.04.1 LTS, ядро 7.0.0-44-generic; NVIDIA driver 595.112.07, CUDA 13.2.</li>
+  <li><b>Софт:</b> Strata Terminal 0.2.28, движок <code>strata-q4-lite</code> 0.1.75.1 (<code>linux-x86_64-cuda-cuda13</code>).</li>
+  <li><b>Запуск:</b> 64K контекст, KV int8, MTP on, vision off, 1 слот, порт 8090, <code>reasoning_effort=xhigh</code>.</li>
+  <li><b>Sampling:</b> temperature 0.6, top_p 0.95, top_k 20, без <code>max_tokens</code>; seed в каждом запросе.</li>
+</ul>
+</div>
+<div class="card">
+<table>
+<thead><tr><th>Профиль</th><th>Сборка</th><th>Эксперты</th><th>Примечание</th></tr></thead>
+<tbody>
+<tr><td>IQ4_XS</td><td>Qwen4-35B-A3B-UD-IQ4_XS (Unsloth, 34.7 ГБ), native q4exp</td><td class="num">—</td><td>shard1 20.5 ГБ + PLE shard2 11.5 ГБ</td></tr>
+<tr><td>Compact</td><td>Compact q4lite, официальная <code>.strata</code></td><td class="num">8.6 ГБ</td><td>S1.5/S2_E8P, PLE Q4</td></tr>
+<tr><td>Balanced</td><td>Balanced q4lite, официальная <code>.strata</code></td><td class="num">19.5 ГБ</td><td>рассчитана на карту ~24 ГБ VRAM</td></tr>
+</tbody></table>
+</div>
+
 <div class="totals">
   <div class="total-card"><span>Проверок</span><b>39</b></div>
   <div class="total-card"><span>Токенов сгенерировано</span><b>677,020</b></div>
