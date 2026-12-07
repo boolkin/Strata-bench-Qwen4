@@ -1,0 +1,15 @@
+{
+  "profile": "p4",
+  "profile_title": "Профиль 4 — Balanced q4lite",
+  "task": "mastermind",
+  "task_title": "Mastermind",
+  "seed": 10101,
+  "status": "pass",
+  "note": "",
+  "gen_tps": 27.3,
+  "gen_n": 4091,
+  "reasoning_n": 231,
+  "prompt_n": 593,
+  "wall_s": 152.39290000000003,
+  "finish": "stop"
+}

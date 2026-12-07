@@ -1,0 +1,15 @@
+{
+  "profile": "p4",
+  "profile_title": "Профиль 4 — Balanced q4lite",
+  "task": "tanks",
+  "task_title": "Tanks",
+  "seed": 30302,
+  "status": "pass",
+  "note": "Проверено вручную: стартует по Space, враги и стрельба работают; auto changed=false — ложное срабатывание",
+  "gen_tps": 35.5,
+  "gen_n": 18914,
+  "reasoning_n": 12937,
+  "prompt_n": 44,
+  "wall_s": 532.718,
+  "finish": "stop"
+}

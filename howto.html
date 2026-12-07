@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Как подготовить Qwen4-35B-A3B на Strata</title>
+<link rel="stylesheet" href="assets/style.css">
+</head><body><div class="wrap doc">
+<p><a href="index.html">← К отчёту</a> · <a href="howto.md">Markdown</a></p>
+<div class="note">Это наш опыт на RTX 3070 8 ГБ / 30 ГБ RAM. Пути и имя диска — примеры с нашей машины; подставь свои.</div>
+<h1>Как мы запустили Qwen4-35B-A3B на Strata — алгоритм и переносимая папка</h1>
+<p>Дата: 2026-12-06/07 Машина: RTX 3070 8 ГБ, 30 ГБ RAM, драйвер 595.112.07 (CUDA 13.2), Linux x86_64 Strata: Terminal 0.2.28, движок <code>strata-q4-lite</code> 0.1.75.1 cuda13 Модель: <code>Qwen4-35B-A3B-UD-IQ4_XS</code> (Unsloth), 34.7 ГБ Итог: ~102 t/s в среднем на universal bench (94–110; короткие ответы 80–88), 64K контекст, KV int8, MTP on, один слот.</p>
+<hr>
+<h2>1. Короткий алгоритм</h2>
+<pre><code class="language-sh"># 1. Поставить Strata Terminal (без sudo, в ~/.local)
+curl -fsSL --connect-timeout 15 --max-time 120 \
+  https://github.com/Niko1221/Strata/releases/latest/download/install.sh \
+  -o /tmp/strata-install.sh &amp;&amp; sh /tmp/strata-install.sh
+
+# 2. Проверить, что Strata видит твои файлы
+strata scan /mnt/EC9F-BCA7/_models/Qwen4-35B-A3B-UD-IQ4_XS --verify size
+
+# 3. Посмотреть план (ничего не скачивает и не запускает)
+strata launch --family qwen4-35b-a3b --model UD-IQ4_XS \
+  --model-path /mnt/EC9F-BCA7/_models/Qwen4-35B-A3B-UD-IQ4_XS \
+  --data-dir /mnt/EC9F-BCA7/strata-data \
+  --context 64k --kv int8 --vision off --parallel 1 --port 8090 --plan
+
+# 4. Запустить (первый старт скачает движок и подготовит модель)
+strata launch --family qwen4-35b-a3b --model UD-IQ4_XS \
+  --model-path /mnt/EC9F-BCA7/_models/Qwen4-35B-A3B-UD-IQ4_XS \
+  --data-dir /mnt/EC9F-BCA7/strata-data \
+  --context 64k --kv int8 --vision off --parallel 1 --port 8090 \
+  --yes --no-tui --open
+
+# 5. Статус / остановка
+strata launch --status
+strata launch --stop</code></pre>
+<p>У нас это же делает обёртка:</p>
+<pre><code class="language-sh">/mnt/df381853-e84b-434f-bb08-6d4b8e44e792/strata-run.sh
+/mnt/df381853-e84b-434f-bb08-6d4b8e44e792/strata-stop.sh</code></pre>
+<p>Веб-чат и API: http://127.0.0.1:8090/ OpenAI API: http://127.0.0.1:8090/v1</p>
+<hr>
+<h2>2. Что именно произошло при первом запуске</h2>
+<p>Strata <strong>сама</strong> сделала всё, что нужно. Я не давал команд конвертации — это автоматика <code>strata launch</code>.</p>
+<ol><li>Скачала движок под карту:</li></ol>
+<p><code>strata-q4-lite 0.1.75.1 linux-x86_64-cuda-cuda13</code> (636 МБ).</p>
+<ol><li>Проверила целостность исходных файлов (32 ГБ; на exFAT заняло ~20 минут).</li><li>Сделала 40-блочный trunk-view из shard1.</li><li>Собрала pack экспертов + tokenizer.</li><li>Собрала MTP-runtime.</li><li>Сгенерировала профиль экспертов 40×256.</li><li>Записала run config и запустила движок + <code>serve.server</code>.</li></ol>
+<p>Подготовленные файлы легли в data-dir:</p>
+<pre><code class="language-text">/mnt/EC9F-BCA7/strata-data/
+├── models/qwen4-35b-a3b/prepared/UD-IQ4_XS/
+│   ├── trunk40-UD-IQ4_XS.gguf              ~19 ГБ
+│   ├── expert-profile-40x256.bin            81 КБ
+│   ├── trunk40-UD-IQ4_XS.gguf.prepared.json
+│   └── mtp-rt/                              ~923 МБ
+│       ├── dense.bin                        69 МБ
+│       ├── experts.bin                     856 МБ
+│       ├── dense.txt / experts.txt
+│       └── .strata-prepared.json
+└── packs/qwen4-35b-a3b-ud-iq4_xs/           ~784 МБ
+    ├── dense.bin
+    ├── index.txt
+    ├── native_experts.txt
+    ├── compat-bf16.json
+    ├── conversions.json
+    └── tokenizer/</code></pre>
+<p>Исходные файлы не менялись:</p>
+<pre><code class="language-text">/mnt/EC9F-BCA7/_models/Qwen4-35B-A3B-UD-IQ4_XS/
+├── Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf   20.5 ГБ  (shard1)
+├── Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf   11.5 ГБ  (shard2 = PLE)
+├── mmproj-qwen4-BF16.gguf                         0.86 ГБ (vision, опционально)
+└── mtp-Qwen4-35B-A3B-Q8_0.gguf                    1.9 ГБ  (исходный MTP)</code></pre>
+<hr>
+<h2>3. Какие команды соответствуют конвертации</h2>
+<p>Это <strong>не то, что я запускал</strong> — это внутренние шаги Strata, которые она выполняет сама. Приведены для понимания; вручную их делать не нужно.</p>
+<h3>3.1. Trunk-view (40 блоков)</h3>
+<pre><code class="language-sh">TERM=&quot;$HOME/.local/share/strata/terminal/0.1.75.2&quot;
+
+python3 &quot;$TERM/tools/qwen4_split_gguf.py&quot; \
+  --gguf /mnt/EC9F-BCA7/_models/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
+  --out /mnt/EC9F-BCA7/strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/trunk40-UD-IQ4_XS.gguf</code></pre>
+<p>Что делает: отрезает 41-й MTP-блок, оставляет 40 основных, разделяет слитые тензоры (<code>attn_qkv_gate</code>, <code>ssm_beta_alpha</code>, <code>hc_*_down_inject</code>) в порядке llama.cpp. Квантованные байты не пересчитываются — это срезы/перепаковка.</p>
+<h3>3.2. Pack экспертов</h3>
+<pre><code class="language-sh">python3 &quot;$TERM/tools/iq_pack.py&quot; \
+  --gguf /mnt/EC9F-BCA7/strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/trunk40-UD-IQ4_XS.gguf \
+  --out /mnt/EC9F-BCA7/strata-data/packs/qwen4-35b-a3b-ud-iq4_xs \
+  --compat-bf16</code></pre>
+<p>Что делает: собирает экспертов и tokenizer в pack, который читает движок.</p>
+<h3>3.3. MTP-runtime</h3>
+<pre><code class="language-sh">python3 &quot;$TERM/tools/mtp_fetch.py&quot; fetch \
+  --out /mnt/EC9F-BCA7/strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/mtp-bf16 \
+  --repo https://huggingface.co/Qwen/Qwen4-35B-A3B/resolve/849378c8db0d4537b7c6731738147378729d8920/
+
+python3 &quot;$TERM/tools/mtp_pack.py&quot; \
+  --src /mnt/EC9F-BCA7/strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/mtp-bf16 \
+  --experts q8_0 \
+  --out /mnt/EC9F-BCA7/strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/mtp-q8_0.gguf
+
+python3 &quot;$TERM/tools/mtp_rt.py&quot; \
+  --gguf /mnt/EC9F-BCA7/strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/mtp-q8_0.gguf \
+  --out /mnt/EC9F-BCA7/strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/mtp-rt</code></pre>
+<p>Профиль <code>expert-profile-40x256.bin</code> Strata генерирует внутренней функцией <code>write_uniform_profile</code> (равномерный 40×256); отдельной CLI-команды для него нет. Поэтому ручная конвертация — это не одна команда, и проще дать Strata сделать всё самой.</p>
+<h3>3.4. Почему это не «новая модель»</h3>
+<p>GGUF — контейнер, но llama.cpp и Strata — разные движки с разной раскладкой тензоров. Strata перекладывает те же IQ4_XS-байты в свой вид:</p>
+<ul><li>40-блочный trunk вместо 41 (MTP отдельно);</li><li>раздельные тензоры вместо слитых;</li><li>pack экспертов для своего кэша;</li><li>MTP-runtime в своём формате.</li></ul>
+<p>Веса не переквантовываются. Качество — то же, что у IQ4_XS; разница в скорости даёт движок.</p>
+<hr>
+<h2>4. Точная команда запуска</h2>
+<h3>4.1. Высокоуровневая (рекомендуемая)</h3>
+<pre><code class="language-sh">strata launch --family qwen4-35b-a3b --model UD-IQ4_XS \
+  --model-path /mnt/EC9F-BCA7/_models/Qwen4-35B-A3B-UD-IQ4_XS \
+  --data-dir /mnt/EC9F-BCA7/strata-data \
+  --context 64k --kv int8 --vision off --parallel 1 \
+  --tune skip --access local --port 8090 \
+  --yes --no-tui --open</code></pre>
+<h3>4.2. Через <code>strata serve</code> и run config</h3>
+<pre><code class="language-sh">strata serve \
+  --profile &quot;$HOME/.local/state/strata/launch/ud-iq4_xs-64k.json&quot; \
+  --host 127.0.0.1 --port 8090</code></pre>
+<p><code>strata serve</code> — это foreground-обёртка: поднимает HTTP/OpenAI/Anthropic API и веб-чат, а движку передаёт argv. Проверить без запуска:</p>
+<pre><code class="language-sh">strata serve --profile &quot;$HOME/.local/state/strata/launch/ud-iq4_xs-64k.json&quot; --plan</code></pre>
+<h3>4.3. Точный argv движка</h3>
+<p>Именно это запускается под капотом (из <code>strata serve --plan</code>):</p>
+<pre><code class="language-text">/home/alwex/.local/share/strata/components/shapes/q4_lite/engine/0.1.75.1-linux-x86_64-cuda-cuda13/strata \
+  --serve \
+  --pack /mnt/EC9F-BCA7/strata-data/packs/qwen4-35b-a3b-ud-iq4_xs \
+  --native /mnt/EC9F-BCA7/strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/trunk40-UD-IQ4_XS.gguf \
+  --native-dense-gguf /mnt/EC9F-BCA7/strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/trunk40-UD-IQ4_XS.gguf \
+  --ple-gguf /mnt/EC9F-BCA7/_models/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf \
+  --expert-profile /mnt/EC9F-BCA7/strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/expert-profile-40x256.bin \
+  --expert-cache auto \
+  --prefill 4096 \
+  --vram-reserve-mib 512 \
+  --kv int8 \
+  --max-context 65536 \
+  --kv-resident 16384 \
+  --mtp /mnt/EC9F-BCA7/strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/mtp-rt \
+  --spec 3 \
+  --spec-min-p 0.5</code></pre>
+<p>Важно: сам бинарник <code>strata</code> — это движок, а не HTTP-сервер. HTTP/веб-чат поднимает <code>serve.server</code> (часть Terminal). Поэтому запускать один бинарник вручную не нужно — используйте <code>strata serve</code> или <code>strata launch</code>.</p>
+<hr>
+<h2>5. Готовая папка для флешки</h2>
+<p>Сами по себе подготовленные файлы лежат в трёх местах:</p>
+<ul><li><code>strata-data/models/qwen4-35b-a3b/prepared/UD-IQ4_XS/</code> — trunk, profile, mtp-rt;</li><li><code>strata-data/packs/qwen4-35b-a3b-ud-iq4_xs/</code> — pack + tokenizer;</li><li><code>_models/Qwen4-35B-A3B-UD-IQ4_XS/…-00002-of-00002.gguf</code> — PLE (shard2).</li></ul>
+<p><strong>Одна папка <code>prepared/UD-IQ4_XS</code> не самодостаточна</strong> — без pack и PLE движок не запустится. Чтобы получить одну папку, есть сборщик:</p>
+<pre><code class="language-sh">cd /mnt/df381853-e84b-434f-bb08-6d4b8e44e792/strata-qwen4-portable
+
+# только модель (у друга уже есть Strata + движок q4_lite)
+./pack-for-friend.sh /media/usb/strata-qwen4
+
+# модель + движок (у друга есть Strata, но нет q4_lite)
+./pack-for-friend.sh /media/usb/strata-qwen4 --with-engine
+
+# всё: модель + движок + Terminal; самодостаточно на Linux x86_64 + CUDA13
+./pack-for-friend.sh /media/usb/strata-qwen4 --all
+
+# плюс mmproj для картинок (в конфиг не включён)
+./pack-for-friend.sh /media/usb/strata-qwen4 --all --with-vision
+
+# проверить место, ничего не копируя
+./pack-for-friend.sh /tmp/test --all --dry-run</code></pre>
+<p>Структура готовой папки:</p>
+<pre><code class="language-text">strata-qwen4/
+├── model/
+│   ├── prepared/UD-IQ4_XS/       trunk40, expert-profile, mtp-rt
+│   ├── pack/                     pack экспертов + tokenizer
+│   └── original/                 PLE (shard2) [+ mmproj]
+├── engine/                       опционально: q4_lite CUDA13
+├── terminal/                     опционально: Strata Terminal + Python
+├── config/strata-qwen4.template.json
+├── run.sh
+├── README.md
+└── MANIFEST.txt</code></pre>
+<p>Размеры: модель ~31.3 ГБ (prepared 19.9 + pack 0.8 + PLE 11.5), с <code>--all</code> ~32.7 ГБ. Нужна флешка 64 ГБ.</p>
+<h3>Запуск у друга</h3>
+<pre><code class="language-sh">cd strata-qwen4
+./run.sh</code></pre>
+<ul><li>полный комплект (<code>--all</code>) — ничего ставить не нужно, но нужен Linux x86_64 +</li></ul>
+<p>NVIDIA CUDA 13;</p>
+<ul><li>без <code>engine/terminal</code> — нужен установленный Strata Terminal и движок</li></ul>
+<p><code>q4_lite</code>;</p>
+<ul><li><code>./run.sh --plan</code> — проверить конфиг без запуска;</li><li><code>PORT=8091 ./run.sh</code> — другой порт;</li><li>остановка — <code>Ctrl+C</code>.</li></ul>
+<p><code>run.sh</code> подставляет путь папки в <code>runtime-config.json</code>, поэтому папку можно переносить.</p>
+<h3>Если у друга другая карта/ОС</h3>
+<p>Движок <code>engine/</code> — linux-x86_64 CUDA 13. Модельные файлы переносимы, движок — нет. Если у друга Windows/AMD/Mac или другая CUDA, лучше дать ему <strong>исходную папку GGUF</strong> (33 ГБ) и <code>strata-run.sh</code>: Strata сама скачает движок под его карту и подготовит модель. Это дольше (первый старт), но универсально.</p>
+<hr>
+<h2>6. Первый и повторный старт</h2>
+<ul><li>Первый старт: скачивание движка 636 МБ + проверка 32 ГБ + подготовка ~23 ГБ.</li></ul>
+<p>На exFAT это заняло ~30 минут.</p>
+<ul><li>Повторный старт: ~15 секунд на загрузку модели.</li><li>Подготовленные файлы (~23 ГБ) можно удалить — Strata пересоберёт их при</li></ul>
+<p>следующем запуске. Но тогда снова будет долгий первый старт.</p>
+<ul><li>Оригинальные 33 ГБ не трогаются.</li></ul>
+<hr>
+<h2>7. Что получилось по скорости</h2>
+<p>Цифры ниже — средние по universal bench: 6 задач, 64K, KV int8, MTP on, <code>reasoning_effort=xhigh</code>, без лимита <code>max_tokens</code>. Это реальные one-shot задачи, а не короткий ответ на 400 токенов, поэтому диапазон шире.</p>
+<table><thead><tr><th>Профиль</th><th>Средний decode</th><th>Диапазон</th><th>Проверок</th><th>Токенов</th><th>Время</th></tr></thead><tbody>
+<tr><td>IQ4_XS</td><td><strong>102.1 t/s</strong></td><td>94–110</td><td>18</td><td>190 137</td><td>31.5 мин</td></tr>
+<tr><td>Compact q4lite</td><td>62.1 t/s</td><td>54–76</td><td>14</td><td>417 957</td><td>111.7 мин</td></tr>
+<tr><td>Balanced q4lite</td><td>30.2 t/s</td><td>27–35</td><td>7</td><td>68 926</td><td>37.6 мин</td></tr>
+</tbody></table>
+<p>Всего по 39 проверкам: <strong>677 020 токенов</strong>, <strong>180.7 минут</strong>, в среднем <strong>4.6 минуты</strong> и <strong>17 359 токенов</strong> на задачу. Короткие ответы на 400 токенов дают ~80–88 t/s; длинные code-задачи с MTP — 95–110 t/s.</p>
+<p>Prefill 6404 токена холодными: 2218 t/s с <code>--prefill 4096</code>, 2669 t/s с <code>--prefill auto</code>. Ресурсы: VRAM упирается в 8 ГБ, RAM — около 24 из 30.3 ГБ, один слот.</p>
+<hr>
+<h2>8. Ограничения и советы</h2>
+<ul><li>Конфиг рассчитан на 8 ГБ VRAM / 30 ГБ RAM, 64K, один слот. На другой карте</li></ul>
+<p>лучше <code>strata launch</code> с авто-подбором.</p>
+<ul><li>Это text-only сборка (<code>--vision off</code>); mmproj можно добавить отдельно, но</li></ul>
+<p>нужен vision-reader и настройка.</p>
+<ul><li>Подготовленные файлы — не универсальный GGUF для llama.cpp; не переименовывайте</li></ul>
+<p>и не смешивайте с другими моделями.</p>
+<ul><li>Если не хватает VRAM: <code>--mtp off</code> (−1 ГБ), <code>--context 32k</code>, <code>--kv q4_0</code>;</li></ul>
+<p>если не хватает RAM — квант поменьше (UD-IQ3_XXS / Strata Compact).</p>
+<ul><li>Для тюнинга: <code>STRATA_TUNE=quick ./strata-run.sh</code> (~20 минут), потом снова</li></ul>
+<p>замерить.</p>
+<hr>
+<h2>9. Файлы</h2>
+<ul><li><code>strata-howto.md</code> — этот документ: алгоритм, конвертация, запуск, ограничения.</li><li><code>strata-qwen4-portable/</code> — сборщик переносимой папки (в исходном проекте):</li></ul>
+<p><code>pack-for-friend.sh</code>, <code>run.sh</code>, шаблон конфига и <code>README.md</code>.</p>
+<ul><li><code>index.html</code> — общий HTML-отчёт universal bench (этот сайт): игры, чаты,</li></ul>
+<p>рассуждения, промпты и цифры по профилям.</p>
+<p><a href="index.html">← К отчёту</a></p>
+</div></body></html>

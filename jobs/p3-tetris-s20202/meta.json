@@ -1,0 +1,15 @@
+{
+  "profile": "p3",
+  "profile_title": "Профиль 3 — Compact q4lite",
+  "task": "tetris",
+  "task_title": "Tetris",
+  "seed": 20202,
+  "status": "fail",
+  "note": "Пробел проваливает фигуру в пустоту; превью следующей фигуры не совпадает",
+  "gen_tps": 61.3,
+  "gen_n": 52192,
+  "reasoning_n": 49134,
+  "prompt_n": 39,
+  "wall_s": 921.0776,
+  "finish": "stop"
+}

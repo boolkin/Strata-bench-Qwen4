@@ -1,0 +1,321 @@
+# Игра «Арканоид» — одна HTML-страница
+
+Сохраните код ниже как файл `breakout.html` и откройте в браузере. Всё в одном файле: HTML, CSS и JS.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Арканоид</title>
+<style>
+  body {
+    margin: 0;
+    background: #111;
+    color: #eee;
+    font-family: "Segoe UI", Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+  }
+  h1 { margin: 10px 0; }
+  #hud {
+    display: flex;
+    gap: 30px;
+    font-size: 20px;
+    margin-bottom: 10px;
+  }
+  canvas {
+    background: #222;
+    border: 2px solid #555;
+    border-radius: 8px;
+    max-width: 100%;
+    touch-action: none; /* отключает скролл при касании */
+    cursor: pointer;
+  }
+  #overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.85);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    text-align: center;
+  }
+  #overlay button {
+    margin-top: 20px;
+    padding: 10px 30px;
+    font-size: 20px;
+    background: #394;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .hint { color: #aaa; font-size: 14px; margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<h1>Арканоид</h1>
+<div id="hud">
+  <div>Счёт: <span id="score">0</span></div>
+  <div>Жизни: <span id="lives">3</span></div>
+</div>
+
+<canvas id="game" width="400" height="600"></canvas>
+<div class="hint">Стрелки ←/→, мышь или палец — движение платформы. ↑ / пробел / клик / касание — запуск мяча.</div>
+
+<div id="overlay" style="display:none;">
+  <div id="msg"></div>
+  <button id="restart">Играть заново</button>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const overlay = document.getElementById('overlay');
+const msg = document.getElementById('msg');
+
+// ---------- параметры игры ----------
+const COLS = 8, ROWS = 5;
+const BRICK_W = (W - 20) / COLS;   // ширина кирпича с отступами
+const BRICK_H = 22;
+const PADDLE_W = 80, PADDLE_H = 12;
+const BALL_R = 8;
+const SPEED = 3.5;                 // скорость мяча
+const POINTS = 10;                // очки за кирпич
+
+let score = 0;
+let lives = 3;
+let paddle, ball, bricks;
+
+// ---------- создание игры ----------
+function init() {
+  score = 0;
+  lives = 3;
+  paddle = { x: W/2 - PADDLE_W/2, y: H - 40, w: PADDLE_W, h: PADDLE_H };
+  ball = {
+    x: paddle.x + PADDLE_W/2,
+    y: paddle.y - BALL_R - 2,
+    r: BALL_R,
+    dx: 0, dy: 0,
+    stuck: true                    // мяч «прикрем» к платформе
+  };
+  bricks = [];
+  for (let row = 0; row < ROWS; row++) {
+    for (let col = 0; col < COLS; col++) {
+      bricks.push({
+        x: 10 + col * BRICK_W,
+        y: 50 + row * BRICK_H,
+        w: BRICK_W - 4,
+        h: BRICK_H - 4,
+        color: ['#e74c3c','#f1c40f','#2ecc71','#3498db','#9b59b6'][row % 5]
+      });
+    }
+  }
+  overlay.style.display = 'none';
+  updateHud();
+}
+
+function updateHud() {
+  scoreEl.textContent = score;
+  livesEl.textContent = lives;
+}
+
+function clampPaddle() {
+  paddle.x = Math.max(0, Math.min(W - PADDLE_W, paddle.x));
+}
+
+// ---------- запуск мяча ----------
+function launchBall() {
+  if (ball.stuck) {
+    ball.stuck = false;
+    ball.dx = Math.random() < 0.5 ? SPEED : -SPEED; // случайное направление
+    ball.dy = -SPEED;                               // вверх
+  }
+}
+
+// ---------- проигрыш жизни ----------
+function loseLife() {
+  lives--;
+  updateHud();
+  if (lives <= 0) {
+    endGame('Игра окончена! Счёт: ' + score);
+    return;
+  }
+  // мяч снова на платформе
+  ball.stuck = true;
+  ball.dx = 0; ball.dy = 0;
+  ball.x = paddle.x + PADDLE_W/2;
+  ball.y = paddle.y - BALL_R - 2;
+}
+
+// ---------- победа / конец игры ----------
+function endGame(text) {
+  msg.textContent = text;
+  overlay.style.display = 'flex';
+}
+
+// ---------- столкновение с кирпичами ----------
+function hitBricks() {
+  for (let i = 0; i < bricks.length; i++) {
+    const b = bricks[i];
+    if (ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w &&
+        ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h) {
+
+      // отражение по оси с меньшим перекрытием
+      const ox = Math.min(ball.x + ball.r, b.x + b.w) - Math.max(ball.x - ball.r, b.x);
+      const oy = Math.min(ball.y + ball.r, b.y + b.h) - Math.max(ball.y - ball.r, b.y);
+      if (ox < oy) {
+        ball.dx = -ball.dx;
+        ball.x += ball.dx * 3; // выталкиваем мяч из кирпича
+      } else {
+        ball.dy = -ball.dy;
+        ball.y += ball.dy * 3;
+      }
+      bricks.splice(i, 1);
+      score += POINTS;
+      updateHud();
+      return;
+    }
+  }
+}
+
+// ---------- обновление игры ----------
+function update() {
+  if (ball.stuck) {
+    // мяч следует за платформой
+    ball.x = paddle.x + PADDLE_W/2;
+    ball.y = paddle.y - BALL_R - 2;
+    return;
+  }
+
+  ball.x += ball.dx;
+  ball.y += ball.dy;
+
+  // стены
+  if (ball.x - ball.r < 0)  { ball.x = ball.r;      ball.dx = -ball.dx; }
+  if (ball.x + ball.r > W)  { ball.x = W - ball.r;  ball.dx = -ball.dx; }
+  if (ball.y - ball.r < 0)  { ball.y = ball.r;      ball.dy = -ball.dy; }
+
+  // низ → потеря жизни
+  if (ball.y + ball.r > H) { loseLife(); return; }
+
+  // платформа
+  if (ball.y + ball.r > paddle.y && ball.y - ball.r < paddle.y + paddle.h &&
+      ball.x + ball.r > paddle.x && ball.x - ball.r < paddle.x + paddle.w) {
+    ball.y = paddle.y - ball.r;
+    // угол отражения зависит от точки удара
+    const hitPos = (ball.x - (paddle.x + PADDLE_W/2)) / (PADDLE_W/2);
+    ball.dx = hitPos * SPEED;
+    ball.dy = -Math.abs(ball.dy);
+  }
+
+  hitBricks();
+
+  // победа: все кирпичи разрушены
+  if (bricks.length === 0) {
+    endGame('Победа! Вы разрушили все кирпичи. Счёт: ' + score);
+  }
+}
+
+// ---------- отрисовка ----------
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // кирпичи
+  for (const b of bricks) {
+    ctx.fillStyle = b.color;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+  }
+
+  // платформа
+  ctx.fillStyle = '#7f8ff';
+  ctx.fillRect(paddle.x, paddle.y, paddle.w, paddle.h);
+
+  // мяч
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// ---------- главный цикл ----------
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ---------- управление ----------
+
+// 1. Стрелки (клавиатура)
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft')  { paddle.x -= 8; clampPaddle(); }
+  if (e.key === 'ArrowRight') { paddle.x += 8; clampPaddle(); }
+  if (e.key === 'ArrowUp' || e.key === ' ')   launchBall();
+  e.preventDefault(); // не скролить страницу стрелками
+});
+
+// 2. Мышь
+function mouseToPaddle(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (W / rect.width); // масштаб под CSS-размер
+  paddle.x = x - PADDLE_W/2;
+  clampPaddle();
+}
+canvas.addEventListener('mousemove', mouseToPaddle);
+canvas.addEventListener('click', launchBall);
+
+// 3. Палец (мобильный)
+function touchToPaddle(e) {
+  e.preventDefault(); // отключает скролл при касании
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.touches[0].clientX - rect.left) * (W / rect.width);
+  paddle.x = x - PADDLE_W/2;
+  clampPaddle();
+}
+canvas.addEventListener('touchmove', touchToPaddle, { passive: false });
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  touchToPaddle(e);
+  launchBall(); // касание запускает мяч
+}, { passive: false });
+
+// ---------- старт ----------
+document.getElementById('restart').addEventListener('click', init);
+init();
+loop();
+</script>
+
+</body>
+</html>
+```
+
+## Как игра работает
+
+| Элемент | Описание |
+|---|---|
+| **Платформа** | Движется стрелками ←/→, мышью (mousemove) или пальцем (touchmove). Мяч «прикрем» к ней, пока не запущен. |
+| **Мяч** | Отражается от стен, платформы и кирпичей. Угол отражения от платформы зависит от точки удара. |
+| **Кирпиши** | 8×5 = 40 кирпичей 5 цветов. Каждый разрушенный даёт **10 очков**. |
+| **Жизни** | 3. Мяч падает ниже платформы → минус жизнь. При 0 жизнях — «Игра окончена». |
+| **Счёт** | Отображается в HUD сверху. |
+| **Победа** | Когда все кирпичи разрушены → экран «Победа!». |
+| **Запуск мяча** | Стрелка ↑, пробел, клик мышью или касание пальцем. |
+
+## Особенности для мобильных
+- `touch-action: none` на canvas — палец не вызывает скролл страницы.
+- `preventDefault()` на клавишах и касаниях — страница не прокручивается.
+- Координаты масштабируются под реальный CSS-размер canvas (`W / rect.width`), так что управление работает даже если canvas уменьшен на маленьком экране.
+
+При проигрыше или победе появляется оверлей с кнопкой **«Играть занов»** — всё сбрасывается и игра начинается снова.

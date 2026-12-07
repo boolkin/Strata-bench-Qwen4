@@ -1,0 +1,435 @@
+The user wants a memory game in a single HTML file. 4x4 grid, 8 pairs of cards with simple symbols, flip on click, move counter and timer, win detection when all pairs are found, mobile-responsive, minimal code (up to 150 lines), no minification but visually clean and modern.
+
+Let me write a compact but readable single-file HTML/CSS/JS.
+
+Key features:
+- 4x4 grid
+- 8 pairs: emojis like 🍎🍌🍇🍒🍋🥝🍑🍓 or simple symbols ★ ☾ ♠ ♥ ♦ ♣ ☀ ☁
+- Flip on click (CSS 3D flip is nice and modern, but adds lines. Simpler: just toggle a class that changes content/color). A simple flip animation with transform is possible — adds ~10 lines. Let's keep it clean.
+- Move counter (increment per pair attempt, i.e., every 2 flipped cards)
+- Timer starts on first flip
+- Win: overlay/message with stats and restart button
+- Responsive: max-width container, aspect-ratio for cards
+
+Minimal approach: build cards with JS, symbols array duplicated and shuffled.
+
+Let me try writing it:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, sans-serif;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 16px;
+    color: #fff;
+  }
+  h1 { font-size: 1.6rem; }
+  .stats { display: flex; gap: 24px; font-size: 1rem; }
+  .board {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    width: min(90vw, 420px);
+  }
+  .card {
+    aspect-ratio: 1;
+    font-size: clamp(28px, 8vw, 44px);
+    border: none;
+    border-radius: 12px;
+    background: #fff;
+    cursor: pointer;
+    transition: transform .3s, background .3s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  ...
+</style>
+```
+
+About the flip effect: use a backside. The simplest modern approach: a card button showing "?" when face-down, flipping with rotateY. A full 3D flip needs a container with 2 faces — more lines. Alternative: just rotate the card and reveal the symbol. Simpler: `.card { background: #fff; color: transparent } .card.open { background:#ffd166 }`. Or use a simple flip: `.card.open { transform: rotateY(180deg) }` with the symbol inside — but then the symbol would appear mirrored. Hmm.
+
+Minimal clean approach: card shows "?" (or a pattern) when closed, shows emoji when open. Add a subtle scale/flip animation. Let's go with a simple 2-state:
+
+```css
+.card { background: rgba(255,255,255,.15); ... }
+.card.open { background: #fff; }
+.card .face { visibility hidden / shown }
+```
+
+Actually the simplest is: button's textContent = "?" when closed, symbol when open. Toggle class for styling. A little flip animation with `transform: rotateY` isn't possible without 2 faces, so let's do a simple "pop": matched cards get a green tint.
+
+Let me write the JS:
+
+```js
+const symbols = ['🍎','🍌','🍇','🍒','🍋','🥝','🍑','🍓'];
+let first = null, lock = false, moves = 0, matched = 0, timer = null, seconds = 0;
+const board = document.getElementById('board');
+
+function init() {
+  board.innerHTML = '';
+  moves = matched = seconds = 0;
+  clearInterval(timer); timer = null;
+  first = null; lock = false;
+  update();
+  [...symbols, ...symbols]
+    .sort(() => Math.random() - .5)
+    .forEach(s => {
+      const b = document.createElement('button');
+      b.className = 'card';
+      b.textContent = '?';
+      b.onclick = () => flip(b, s);
+      board.appendChild(b);
+    });
+}
+
+function flip(card, sym) {
+  if (lock || card.classList.contains('open')) return;
+  if (!timer) timer = setInterval(() => { seconds++; timeEl.textContent = seconds + 'с'; }, 1000);
+  card.textContent = sym;
+  card.classList.add('open');
+  if (!first) { first = { card, sym }; return; }
+  moves++;
+  if (first.sym === sym) {
+    card.classList.add('done');
+    first.card.classList.add('done');
+    first = null;
+    if (++matched === 8) win();
+  } else {
+    lock = true;
+    setTimeout(() => {
+      card.textContent = card.firstCard.textContent = '?';
+      ...
+    }, 700);
+  }
+  update();
+}
+```
+
+Note: need to remove open class too. Let me write it carefully.
+
+Win: show overlay or alert-like panel. Add a message element with stats and a "Заново" button.
+
+Let me count lines — keep total under 150. Let me draft the complete file.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+* { margin: 0; box-sizing: border-box; }
+body {
+  font-family: system-ui, sans-serif;
+  background: linear-gradient(135deg, #6a85ff, #9b5de5);
+  min-height: 100vh;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 18px; padding: 16px; color: #fff;
+}
+h1 { font-size: 1.7rem; letter-spacing: 1px; }
+.stats { display: flex; gap: 28px; font-size: 1.05rem; }
+.stats b { font-variant-numeric: tabular-nums; }
+.board {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: clamp(6px, 2vw, 12px);
+  width: min(92vw, 440px);
+}
+.card {
+  aspect-ratio: 1;
+  font-size: clamp(26px, 9vw, 46px);
+  border: none; border-radius: 14px;
+  background: rgba(255,255,255,.18);
+  color: rgba(255,255,255,.7);
+  cursor: pointer;
+  transition: transform .2s, background .25s;
+  touch-action: manipulation;
+}
+.card:not(.open):hover { transform: scale(1.05); }
+.card.open { background: #fff; transform: rotateY(360deg); }
+```
+
+Hmm, rotateY(360deg) transition would animate a full rotation — cute but might look weird. Better: `.card.open { background:#fff; }` and matched `.card.done { background:#b9fbc0; }`.
+
+Add a small flip: on open `transform: scale(1.08)`. Keep it simple.
+
+Win overlay:
+
+```html
+<div id="win" class="overlay hidden">
+  <div class="panel">
+    <h2>🎉 Победа!</h2>
+    <p id="result"></p>
+    <button onclick="init()">Играть ещё</button>
+  </div>
+</div>
+```
+
+CSS:
+
+```css
+.overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.5);
+  display: flex; align-items: center; justify-content: center;
+  backdrop-filter: blur(4px);
+}
+.hidden { display: none; }
+.panel {
+  background: #fff; color: #333;
+  padding: 32px 40px; border-radius: 20px;
+  text-align: center; display: grid; gap: 12px;
+}
+.panel button {
+  border: none; border-radius: 10px;
+  padding: 12px 24px; font-size: 1rem;
+  background: #6a85ff; color: #fff; cursor: pointer;
+}
+```
+
+JS:
+
+```js
+const symbols = ['🍎','🍌','🍇','🍒','🍋','🥝','🍑','🍓'];
+const board = document.getElementById('board');
+const movesEl = ..., timeEl = ...;
+let first = null, lock = false, moves = 0, found = 0, timer = null, sec = 0;
+
+function update() {
+  movesEl.textContent = moves;
+  timeEl.textContent = sec + ' с';
+}
+
+function init() {
+  clearInterval(timer); timer = null;
+  first = null; lock = false; moves = found = sec = 0;
+  document.getElementById('win').classList.add('hidden');
+  board.innerHTML = '';
+  [...symbols, ...symbols].sort(() => Math.random() - .5).forEach(sym => {
+    const card = document.createElement('button');
+    card.className = 'card';
+    card.textContent = '?';
+    card.onclick = () => flip(card, sym);
+    board.appendChild(card);
+  });
+  update();
+}
+
+function flip(card, sym) {
+  if (lock || card.classList.contains('open')) return;
+  if (!timer) timer = setInterval(() => { sec++; update(); }, 1000);
+  card.textContent = sym;
+  card.classList.add('open');
+  if (!first) return void (first = { card, sym });
+  moves++;
+  if (first.sym === sym) {
+    card.classList.add('done');
+    first.card.classList.add('done');
+    first = null;
+    if (++found === symbols.length) win();
+  } else {
+    lock = true;
+    const a = first.card;
+    first = null;
+    setTimeout(() => {
+      [card, a].forEach(c => { c.textContent = '?'; c.classList.remove('open'); });
+      lock = false;
+    }, 700);
+  }
+  update();
+}
+
+function win() {
+  clearInterval(timer);
+  document.getElementById('result').textContent =
+    `Ходов: ${moves} · Время: ${sec} с`;
+  setTimeout(() => document.getElementById('win').classList.remove('hidden'), 400);
+}
+
+init();
+```
+
+Count lines. Should be fine, about 120-140 lines. Let me assemble the complete file and count.
+
+Let me write the final version with Russian comments (user is a Russian speaker). Keep comments minimal.
+
+Full draft:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+* { margin: 0; box-sizing: border-box; }
+body {
+  font-family: system-ui, sans-serif;
+  background: linear-gradient(135deg, #6a85ff, #9b5de5);
+  min-height: 100vh;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 18px; padding: 16px; color: #fff;
+}
+h1 { font-size: 1.7rem; letter-spacing: 2px; }
+.stats { display: flex; gap: 32px; font-size: 1.05rem; }
+.stats b { font-variant-numeric: tabular-nums; }
+.board {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: clamp(6px, 2vw, 12px);
+  width: min(92vw, 440px);
+}
+.card {
+  aspect-ratio: 1;
+  font-size: clamp(26px, 9vw, 46px);
+  border: none; border-radius: 14px;
+  background: rgba(255, 255, 255, .18);
+  color: rgba(255, 255, 255, .65);
+  cursor: pointer;
+  transition: transform .15s, background .25s;
+  touch-action: manipulation;
+}
+.card:not(.open):hover { transform: scale(1.06); }
+.card.open { background: #fff; }
+.card.done { background: #b9f6ca; }
+.overlay {
+  position: fixed; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .45); backdrop-filter: blur(4px);
+}
+.hidden { display: none; }
+.panel {
+  background: #fff; color: #333;
+  padding: 32px 44px; border-radius: 20px;
+  text-align: center; display: grid; gap: 14px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .3);
+}
+.panel button {
+  border: none; border-radius: 10px; padding: 12px 24px;
+  font-size: 1rem; background: #6a85ff; color: #fff; cursor: pointer;
+}
+.panel button:hover { background: #5570e8; }
+</style>
+</head>
+<body>
+
+<h1>🧠 Мемо́ри</h1>
+<div class="stats">
+  <span>Ходы: <b id="moves">0</b></span>
+  <span>Время: <b id="time">0 с</b></span>
+</div>
+<div class="board" id="board"></div>
+
+<div class="overlay hidden" id="win">
+  <div class="panel">
+    <h2>🎉 Победа!</h2>
+    <p id="result"></p>
+    <button onclick="init()">Играть ещё</button>
+  </div>
+</div>
+
+<script>
+const symbols = ['🍎', '🍌', '🍇', '🍒', '🍋', '🥝', '🍑', '🍓'];
+const board = document.getElementById('board');
+const movesEl = document.getElementById('moves');
+const timeEl = document.getElementById('time');
+let first = null, lock = false, moves = 0, found = 0, timer = null, sec = 0;
+
+function update() {
+  movesEl.textContent = moves;
+  timeEl.textContent = sec + ' с';
+}
+
+function init() {
+  clearInterval(timer);
+  timer = null; first = null; lock = false;
+  moves = found = sec = 0;
+  document.getElementById('win').classList.add('hidden');
+  board.innerHTML = '';
+  [...symbols, ...symbols]
+    .sort(() => Math.random() - .5)
+    .forEach(sym => {
+      const card = document.createElement('button');
+      card.className = 'card';
+      card.textContent = '?';
+      card.onclick = () => flip(card, sym);
+      board.appendChild(card);
+    });
+  update();
+}
+
+function flip(card, sym) {
+  if (lock || card.classList.contains('open')) return;
+  if (!timer) timer = setInterval(() => { sec++; update(); }, 1000);
+  card.textContent = sym;
+  card.classList.add('open');
+  if (!first) { first = { card, sym }; return; }
+  moves++;
+  if (first.sym === sym) {
+    card.classList.add('done');
+    first.card.classList.add('done');
+    first = null;
+    if (++found === symbols.length) win();
+  } else {
+    lock = true;
+    const prev = first.card;
+    first = null;
+    setTimeout(() => {
+      [card, prev].forEach(c => { c.textContent = '?'; c.classList.remove('open'); });
+      lock = false;
+    }, 700);
+  }
+  update();
+}
+
+function win() {
+  clearInterval(timer);
+  document.getElementById('result').textContent = `Ходов: ${moves} · Время: ${sec} с`;
+  setTimeout(() => document.getElementById('win').classList.remove('hidden'), 500);
+}
+
+init();
+</script>
+</body>
+</html>
+```
+
+Counting lines: roughly. Let me count.
+
+Head section: lines 1-10 (doctype, html, head, meta x2, title, style opening). CSS ~55 lines. Body HTML ~15 lines. JS ~60 lines. Total probably ~135-145. Good, under 150.
+
+One issue: on win, timer is cleared but sec is frozen — fine. Also, if the last pair is found, the win overlay shows after 500ms. Fine.
+
+Another detail: when the mismatch timeout runs, if the user... lock prevents that. Good.
+
+Edge case: clicking the same card twice — guarded by 'open' class check. Done cards: clicking a done card — does it have the 'open' class? Done cards still have the 'open' class added (added open then added done). Yes, done cards also have 'open', so they're guarded. Good.
+
+Card text color: when open, background is white, emoji displays fine. The "?" character color is whitish. Good.
+
+Also `user-select: none` might be nice, but optional. Buttons usually have that by default? Buttons don't select text on click by default... actually in some browsers, double-clicking could select. Trivial. Could add `-webkit-tap-highlight-color: transparent` for mobile. Adds 1 line — worth it for mobile polish.
+
+Also `aspect-ratio` is supported in all modern browsers. Good.
+
+Timer display "0 с" — fine.
+
+Maybe add a small flip animation: `transition: transform .15s` and on open... hover only scales when not open. Fine.
+
+Let me present the code with a brief explanation. Response language: Russian. Keep explanation short, code is the main content. Format: single code block, then a few bullet notes.

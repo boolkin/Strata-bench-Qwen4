@@ -1,0 +1,1 @@
+Write a game similar to Battle City in a single HTML file without dependencies, running on desktop and mobile

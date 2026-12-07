@@ -1,0 +1,343 @@
+The user wants a memory game in a single HTML page. 4x4 field, 8 pairs of cards with simple symbols, flip on click, move counter and timer, victory when all pairs are found, mobile-friendly, minimal code — target under 150 lines, no minification, but visually clean and modern.
+
+Let's write compact but readable code. Use emoji symbols for simple cards. CSS grid, flip animation via CSS transform or simple opacity. Keep it under 150 lines.
+
+Let's draft:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+  :root { --bg:#f0f4f8; --card:#fff; }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); }
+  ...
+</style>
+</head>
+<body>
+...
+<script>...</script>
+</body>
+</html>
+```
+
+Code plan:
+
+- 8 symbols: 🍎 🍐 🍒 🍇 🌟 ⚡ 🎈 🐟 or something simple.
+- Shuffle function.
+- Click handler: flip card, if two cards match, lock them; otherwise flip back after delay.
+- Move counter increments on each pair flip (or per click — let's count pairs).
+- Timer via setInterval, mm:ss format.
+- Win: check matched pairs == 8, display message, stop timer.
+
+Compact JS:
+
+```js
+const S = ['🍎','🍐','🍒','🍇','🌟','⚡','🎈','🐟'];
+let cards = [...S, ...S].sort(() => Math.random() - .5);
+```
+
+Flip effect: CSS transform rotateY, or simpler: toggle class "open" that shows the symbol. Minimal code — maybe use 3D flip animation for "modern" feel. But keep lines low.
+
+Let's count lines carefully. Aim for ~120-150 lines total.
+
+HTML structure: header with stats, grid container.
+
+CSS: grid 4 columns, gap, card style, hover, open state, matched state, win banner.
+
+Let's write:
+
+```html
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Мемори</title>
+<style>
+body{font-family:system-ui;background:#eef2f7;margin:0;color:#334}
+h1... 
+</style>
+```
+
+Actually let's write cleanly with indentation, ~150 lines.
+
+Full code:
+
+```html
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#e8f0f7;margin:0;padding:16px;color:#2a3a}
+.wrap{max-width:480px;margin:auto}
+.stats{display:flex;justify-content:space-between;font-size:14px;margin-bottom:12px}
+.board{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.card{aspect-ratio:1;background:#fff;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:32px;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.08);transition:.25s}
+.card:hover{transform:translateY(-2px)}
+.card.open{background:#fff;transform:none}
+.card.open span{opacity:1}
+.card span{opacity:0;transition:.2s}
+.card.open span{opacity:1}
+.card.matched{background:#d1fae5?}
+```
+
+Hmm, simpler: card shows nothing when closed, shows emoji when open. Use CSS animation flip? Let's keep simple: `.open` reveals.
+
+Maybe use rotateY flip for modern look:
+
+```css
+.card{perspective}
+.card .inner{transform-style:preserve-3d}
+```
+
+That adds lines. Simple opacity reveal is fine and modern enough.
+
+JS:
+
+```js
+const S=['🍎','🍐','🍒','🍇','🌟','⚡','🎈','🐟'];
+let deck=[...S,...S].sort(()=>Math.random()-.5);
+let moves=0,open=[],t0=null,timer=null,secs=0;
+const board=document.getElementById('board');
+deck.forEach(s=>{const c=document.createElement('div');c.className='card';c.innerHTML=`<span>${s}</span>`;c.onclick=flip;board.appendChild(c);});
+function flip(){...}
+```
+
+Flip logic:
+
+```js
+function flip(){
+  if(this.classList.contains('open')||this.classList.contains('matched'))return;
+  this.classList.add('open');
+  if(open.length===1){ // second card
+    moves++;
+    if(!t0){t0=Date.now();timer=setInterval(tick,1000);}
+    const a=open[0],b=this;
+    setTimeout(()=>{
+      if(a.textContent===b.textContent){a.classList.add('matched');b.classList.add('matched');open=[];if([...board.querySelectorAll('.matched').length===16])win();}
+      else{a.classList.remove('open');b.classList.remove('open');open=[];}
+    },700);
+  } else open.push(this);
+}
+```
+
+Wait, open array logic: first click pushes card; second click adds itself and compares. Let me restructure:
+
+```js
+let picked=[];
+function click(){
+  if(this.classList.contains('open')||this.classList.contains('matched')||picked.length===2)return;
+  this.classList.add('open');
+  picked.push(this);
+  if(picked.length===2){
+    moves++;
+    const [a,b]=picked;
+    setTimeout(()=>{
+      if(a.dataset.s===b.dataset.s){
+        a.classList.add('ok');b.classList.add('ok');
+        picked=[];
+        if(document.querySelectorAll('.ok').length===16)win();
+      }else{a.classList.remove('open');b.classList.remove('open');picked=[];}
+    },600);
+  }
+}
+```
+
+Store symbol in dataset. Card innerHTML is `<span>emoji</span>`, dataset.s = emoji.
+
+Timer:
+
+```js
+function tick(){secs++;time.textContent=fmt(secs);}
+function fmt(s){return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+```
+
+Win:
+
+```js
+function win(){clearInterval(timer);document.getElementById('msg').hidden=false;}
+```
+
+HTML body:
+
+```html
+<div class="wrap">
+  <h1>Мемори</h1>
+  <div class="stats"><span id="moves">Ходы: 0</span><span id="time">0:00</span></div>
+  <div id="board" class="board"></div>
+  <div id="msg" hidden>🎉 Победа!</div>
+</div>
+```
+
+Update moves text: `moves.textContent='Ходы: '+moves`.
+
+Mobile adaptivity: grid 4 columns, aspect-ratio, max-width, font-size responsive. Use `font-size:clamp` or vw.
+
+Let's count lines. Write final code and count.
+
+Let's write carefully:
+
+```html
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#e8f0f7;margin:0;padding:12px;color:#314}
+.wrap{max-width:460px;margin:auto}
+h1{font-size:22px;text-align:center;margin:8px 0}
+.stats{display:flex;justify-content:space-between;font-size:14px;margin-bottom:10px;color:#567}
+.board{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.card{aspect-ratio:1;background:#fff;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:clamp(20px,6vw,34px);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.1);transition:transform .2s}
+.card:hover{transform:scale(1.04)}
+.card span{opacity:0;transition:opacity .3s}
+.card.open span{opacity:1}
+.card.ok{background:#dcf8e6;box-shadow:none}
+#msg{text-align:center;font-size:20px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Мемори</h1>
+<div class="stats"><span id="mv">Ходы: 0</span><span id="tm">0:00</span></div>
+<div id="board"></div>
+<div id="msg" hidden>🎉 Победа!</div>
+</div>
+<script>
+const S=['🍎','🍐','🍒','🍇','🌟','⚡','🎈','🐟'];
+let picked=[],moves=0,secs=0,timer=null;
+const board=document.getElementById('board');
+[...S,...S].sort(()=>Math.random()-.5).forEach(s=>{
+  const c=document.createElement('div');
+  c.className='card';c.dataset.s=s;c.innerHTML=`<span>${s}</span>`;
+  c.onclick=click;board.append(c);
+});
+function click(){
+  if(this.classList.contains('open')||this.classList.contains('ok')||picked.length===2)return;
+  this.classList.add('open');picked.push(this);
+  if(picked.length===2){
+    moves++;document.getElementById('mv').textContent='Ходы: '+moves;
+    if(timer===null){timer=setInterval(()=>{secs++;document.getElementById('tm').textContent=Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0')},1000)}
+    const[a,b]=picked;
+    setTimeout(()=>{
+      if(a.dataset.s===b.dataset.s){a.classList.add('ok');b.classList.add('ok');picked=[];
+        if(document.querySelectorAll('.ok').length===16){clearInterval(timer);document.getElementById('msg').hidden=false;}
+      }else{a.classList.remove('open');b.classList.remove('open');picked=[];}
+    },600);
+  }
+}
+</script>
+</body>
+</html>
+```
+
+Count lines:
+
+1. doctype
+2. html lang
+3. head meta charset
+4. viewport
+5. title
+6. style open
+7. body
+8. wrap
+9. h1
+10. stats
+11. board
+12. card
+13. card:hover
+14. card span
+15. card.open span
+16. card.ok
+17. msg
+18. style close
+19. head close
+20. body open
+21. wrap div
+22. h1
+23. stats div
+24. board div
+25. msg div
+26. wrap close
+27. script open
+28. const S
+29. let picked...
+30. const board
+31. forEach open
+32. createElement
+33. className/dataset/innerHTML
+34. onclick/append
+35. forEach close
+36. function click open
+37. guard
+38. add open, push
+39. if length 2 open
+40. moves++
+41. timer null check
+42. const a,b
+43. setTimeout open
+44. if match
+45. win check
+46. else
+47. setTimeout close
+48. click close
+49. script close
+50. body close
+51. html close
+
+That's ~51 lines. Well under 150. Good. Maybe add a bit more polish: reset button? User didn't ask. Keep minimal.
+
+Wait — one issue: `picked.length===2` guard — when two cards are open, clicking a third card returns early. Good. But there's a subtle bug: if user clicks same card twice fast — guard handles open class. Good.
+
+Timer starts on second card click (first pair flip). Good.
+
+Win detection: `.ok` count === 16. Good.
+
+Also `this.onclick=click` — click uses `this` which is the card element. Good.
+
+Mobile: aspect-ratio:1 works in modern browsers. clamp font. max-width. Good.
+
+Maybe add slight shadow removal on ok — done.
+
+One more consideration: `sort(()=>Math.random()-.5)` — fine for 16 items.
+
+Also, `document.querySelectorAll('.ok')` counts matched cards. 16 = all pairs. Good.
+
+Let me double-check CSS: `.card span{opacity:0}` then `.card.open span{opacity:1}`. Transition on opacity. Nice flip reveal.
+
+Maybe add `user-select:none` and `-webkit-tap-highlight` for mobile tap. Add a line or two.
+
+Also `touch-action`? Not needed.
+
+Let me finalize with small polish:
+
+```css
+.card{...;-webkit-tap-highlight-color:transparent}
+```
+
+Also maybe `body{padding:12px}` etc.
+
+Also `#msg` hidden attribute — works.
+
+Let me present the code with a brief explanation in Russian. The user wrote in Russian, so respond in Russian.
+
+Final code — let me count lines to confirm ≤150. ~55 lines.
+
+Let me also verify the guard logic: `picked.length===2` — when two cards are open and comparing, further clicks blocked. After timeout, picked resets. Good.
+
+Edge: what if user clicks a card that's already open during comparison? Guard `classList.contains('open')` returns. Good.
+
+Also, clicking matched card — blocked. Good.
+
+I think the code is solid. Let me write the final answer with the full HTML file and a brief note.
+
+Format: code block, short intro, maybe bullet points about features. Keep concise.

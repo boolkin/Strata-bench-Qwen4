@@ -1,0 +1,1044 @@
+The user wants a Mastermind game in HTML/CSS/JS, all in one file, with mobile-friendly responsive design. Let me build it carefully.
+
+Requirements:
+- Game field (history of attempts with results)
+- Below that, block with current attempt
+- At the very bottom, control panel
+- Control panel: block with 6 colored circles (3+3 in two rows), and to the right of the color block, a block of 2 buttons ("check" and "remove" — stacked one above the other) at the very bottom, plus a "new game" button.
+- Clicking a circle fills the current attempt sequentially.
+- "Remove" removes the last added color.
+- After 4 colors, press "check" — the whole sequence moves to the game field with attempt number and result as black and white circles (black = correct color in correct place, white = color exists but not in correct place). Then clear the current attempt field.
+- History attempts fill from bottom up: last attempt always at bottom, attached to bottom edge of game field (bottom alignment inside game field).
+- Attempts numbered, first at top, last at bottom.
+- Upon guessing, show message with number of attempts and viewing correct combination.
+
+Let me design layout:
+- Container with flex column: game field (flex-grow, overflow-y auto, align items to bottom — i.e., justify-content: flex-end), current attempt block, control panel.
+- Game field: rows of attempts, each row: number + 4 color circles + result circles (4 circles black/white).
+- Bottom alignment: use `justify-content: flex-end` on the game field so rows stick to bottom.
+
+Let me write the code.
+
+Colors: 6 colors: red, blue, green, yellow, orange, purple? Let's use: красный (#e74c3c), синий (#3498db), зелёный (#2ecc71), жёлтый (#f1c40e), фиолотый (#9b59b6), оранжевый (#e67e22). Maybe black too? Let's keep 6 distinct.
+
+Secret combination: 4 colors chosen randomly from the 6, repeats allowed.
+
+Result computation: count exact matches (black) and count "color present but wrong position" (white). Classic Mastermind: number of white pegs = number of colors in secret that appear in guess but not in matching position... Actually standard algorithm: for each color in secret, count how many times it appears in guess; total matches = sum of min counts; exact = number of positions where guess[i] === secret[i]; wrong = total matches - exact.
+
+Let's implement that properly.
+
+Max attempts: maybe 10. After exceeding, show loss? The requirement says "При угадывании выдавать сообщение с количеством попыток и просмотром правильной комбинации" — when guessing correctly, show message with number of attempts and reveal correct combination. So win message. Maybe also allow unlimited attempts. I'll add a max of 10 attempts maybe... Actually not specified. Let's keep unlimited but maybe limit to 10 for fun. Hmm, the spec doesn't mention limit, so I'll do unlimited attempts, and show win message. But maybe add optional limit. I'll keep it simple: unlimited. Actually let me add a soft limit of 10 attempts and show a "game over" message revealing the combination — that's a nice touch but might conflict with spec. I'll just do unlimited attempts (no limit) to strictly follow spec. Hmm, but a game without a limit is odd. I'll include a limit of 10 with message. Let me think — the spec says only "при угадывании" message. I'll do: unlimited attempts, win message. Keep it simple and safe. Actually, I'll add a limit but make it configurable... no, simplest: no limit.
+
+Let me write the HTML structure:
+
+```html
+<div class="board">
+  <div id="history"></div>
+  <div id="current"></div>
+  <div id="panel">
+    <div class="colors"> 6 circles </div>
+    <div class="buttons"> check, remove </div>
+  </div>
+</div>
+```
+
+Wait, spec: "Сверху игровое поле, под ним блок с текущей попыткой и в самом низу панель управления." Panel consists of block with 6 circles (3+3 two rows) and to the right of the color block a block of 2 buttons stacked. At the very bottom there should be "new game" button. Hmm — "в самом низу должна быть кнопка «новая игра»" — the new game button at the very bottom. So maybe panel has circles + buttons side by side, and below the panel the "new game" button. Or the new game button is inside the panel at bottom. Let me interpret: panel contains color block and buttons column; and the new game button is placed below (at the very bottom of the screen). I'll put the "new game" button as a separate row below the panel row, spanning full width. That satisfies "в самом низу".
+
+Actually maybe simpler: panel = flex row: [colors][buttons column], then below that a full-width "new game" button. Let me do that.
+
+Responsive design: use flex-wrap, media queries, viewport meta, touch-action, big circles.
+
+Let me write CSS:
+
+```css
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; }
+```
+
+Game field: `flex: 1; overflow-y: auto; display:flex; flex-direction: column; justify-content: flex-end;` — so attempts stick to bottom. Add padding.
+
+Attempt row: display flex, gap, with number label, colors, results.
+
+Current attempt: 4 slots — empty circles or filled circles. Show placeholder circles (gray) for empty positions.
+
+Let me code JS:
+
+```js
+const COLORS = ['#e74c3c','#3498db','#2ecc71','#f1c40e','#9b59b6','#e67e22'];
+const NAMES = ['красный','синий','зелёный','жёлтый','фиолетовый','оранжевый'];
+let secret = [];
+let guess = [];
+let attempts = [];
+let count = 0;
+```
+
+Functions:
+- newGame(): secret = random 4, guess = [], attempts = [], count=0, render.
+- addColor(index): if guess.length < 4, push.
+- removeLast(): pop.
+- check(): if guess.length !== 4 → message "заполните 4 цвета". else compute result, push attempt {guess, result}, count++, render, clear guess. If all black → win: show message with count and secret.
+
+Rendering:
+- history: rows appended.
+- current: 4 slots.
+
+Scroll: after adding attempt, scroll to bottom? The history field grows; we want newest at bottom. Since we use justify-content flex-end, when content overflows, the container scrolls. Let's set overflow-y: auto and scroll to bottom after render.
+
+Hmm, with justify-content: flex-end and overflow auto: if content height exceeds container, the flex-end alignment causes overflow at top (content overflowing above the top edge, invisible). Actually with justify-content: flex-end in a scrollable container, overflow occurs at the top and can't be scrolled to... Actually browsers handle overflow at the start edge poorly (can't scroll up). Better approach: keep rows in normal flow order (top to bottom) and let container scroll; the last row is at bottom naturally. To make it "stick to bottom", we can use `justify-content: flex-end` but that has scroll issues. Alternative: use `margin-top: auto` on the last row? Hmm.
+
+Simplest robust approach: history container is a flex column with `justify-content: flex-end` and `overflow-y: auto`, but then scrolling to top is problematic when content is taller. Actually, in modern browsers, overflow at the start edge with justify-content:flex-end... Let me think. For a scrollable flex container with justify-content: flex-end, the content overflows above the visible area and the scroll position starts at 0 which corresponds to the top of the content — actually browsers do allow scrolling. Hmm, the known issue: "overflow at start edge" — content that overflows the top edge cannot be scrolled into view in some cases. Actually the spec: for justify-content flex-end in overflow container, overflow happens at the start edge and cannot be scrolled to. Chrome/Firefox do allow scrolling to that content? I recall Firefox had issues. Let me avoid risk.
+
+Better: use a wrapper where rows are stacked top-to-bottom, and the container has `justify-content: flex-end` only when content fits (few attempts). When content overflows, it's fine because scroll works... Hmm.
+
+Alternative safe approach: put rows in normal order (first at top, last at bottom) and let the container be scrollable with overflow-y: auto. The last row will naturally be at the bottom of the content; when scrolled to bottom, it's visible attached to bottom edge. That satisfies "last attempt always at bottom, attached to bottom edge". And auto-scroll to bottom after each attempt.
+
+I'll do that: history container `overflow-y: auto`, rows in normal order, and after each new attempt scroll to bottom (`scrollTop = scrollHeight`). Also, for few attempts, we could add `justify-content: flex-end` — but that's risky. Let me just use a spacer approach: a `flex: 1` spacer div at the top? Hmm, that would push rows down when few. Actually simplest: history container uses `display:flex; flex-direction: column;` and rows are added; when there are few rows, we want them at the bottom. We can achieve that by adding `margin-top: auto` to the first row... no wait, that pushes the first row down and leaves gap at top, which means the last row is at bottom. Hmm, but `margin-top: auto` on the first row would push all rows down, gap at top. That's fine and scroll-safe? With overflow, the gap at top would be scrollable. Actually margin-top:auto in overflow container... it works fine.
+
+Hmm, let me keep it simple: just use normal flow order, and scroll to bottom. The "stick to bottom" requirement is satisfied visually because the newest attempt is the last element and we scroll to bottom. I'll add `justify-content: flex-end` too but guard: only when attempts <= 3 maybe. Actually simpler and safe: don't use justify-content flex-end; just scroll. But the requirement explicitly says "выравнивание по низу внутри игрового поля". Let me implement with a spacer element at top that grows: `<div class="spacer"></div>` with `flex-grow: 1` — no, that would make the spacer take all free space, pushing rows to bottom. When content overflows, spacer collapses to 0. That's safe and works. Actually flex-grow spacer in a scrollable container: if content total height > container, spacer height = 0 (since flex-grow only distributes free space). Good. So: history container = flex column, spacer div (flex: 1, min-height: 0), then rows. Rows naturally at bottom.
+
+Hmm, but the spacer with flex-grow:1 in overflow-y:auto container — the container's content height... Let me just test mentally: container height 300px, rows total 200px, spacer grows to fill remaining 100px → rows at bottom. When rows total 400px > 300, spacer gets 0 and content overflows, scroll works from top. Good.
+
+Actually, I could avoid the spacer complexity and just do `justify-content: flex-end` plus scroll. Let me use the spacer approach — it's cleaner and guarantees bottom alignment.
+
+Hmm, but actually, maybe simpler: history container with `align-items: flex-end`? No.
+
+Let's go with spacer. Actually wait — with a spacer, when there are few attempts, rows appear at the bottom which is exactly what the spec wants ("все три прилипают к нижнему блоку с текущей попыткой"). 
+
+Now let's write full code.
+
+HTML:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mastermind</title>
+<style>...</style>
+</head>
+<body>
+<div class="app">
+  <header class="title">Mastermind</header>
+  <div id="history" class="history">
+    <div class="spacer"></div>
+    <div id="rows"></div>  <!-- hmm, spacer then rows -->
+  </div>
+  <div id="current" class="current">...</div>
+  <div id="panel" class="panel">
+    <div class="palette" id="palette"></div>
+    <div class="actions">
+      <button id="check">Проверить</button>
+      <button id="remove">Убрать</button>
+    </div>
+  </div>
+  <button id="newGame" class="new-game">Новая игра</button>
+</div>
+</body>
+```
+
+Wait, spec says panel with circles and buttons to the right, and at the very bottom the "new game" button. So the new game button is below the panel. OK.
+
+Let me structure: `.app` is flex column, height 100vh (use 100dvh for mobile). `.history` flex:1 overflow auto. `.current` fixed height. `.panel` fixed. `.new-game` at bottom.
+
+Actually maybe the new game button should be inside the panel area at bottom. Let me put it as separate block below panel — "в самом низу".
+
+Let me write CSS with responsive design:
+- Use `clamp()` for circle sizes.
+- Media queries for small screens: palette wraps.
+
+Let me write the attempt row markup:
+
+```html
+<div class="row">
+  <span class="num">1</span>
+  <div class="pegs">4 color circles</div>
+  <div class="result">4 result circles</div>
+</div>
+```
+
+Result circles: black (#000) for exact, white (#fff with border) for wrong position. Need border for white circles to be visible on light background. Let's use white circles with dark border and maybe a subtle shadow.
+
+Current attempt slots: 4 circles, filled or empty (gray dashed outline).
+
+Message area: show win message. Where? Perhaps a message overlay/banner at top or in current block. Let me add a message element in the current attempt block area (or a separate banner). Spec: "При угадывании выдавать сообщение с количеством попыток и просмотром правильной комбинации". So a modal/banner showing "Угадано! attempts: N. Правильная комбинация: [4 circles]". I'll show a banner above the current block (or in place of it) — let me put a message div in the current block area, replacing it when game ends. Or a modal overlay. Let's do a modal overlay centered — simple and visible. Actually let's do: message block appears between history and current (a banner). Hmm, simpler: modal dialog with overlay.
+
+I'll do a modal: `.modal` fixed overlay with card showing text and the correct combination circles, plus "Новая игра" button inside. That's clean.
+
+Let me write JS rendering functions.
+
+```js
+function renderHistory() {
+  const rows = document.getElementById('rows');
+  rows.innerHTML = '';
+  attempts.forEach((a, i) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    // number
+    ...
+  });
+}
+```
+
+Better: append incrementally rather than rebuild, but rebuilding is fine and simpler. Let me just rebuild each render — simple.
+
+Scroll to bottom: `history.scrollTop = history.scrollHeight`.
+
+Let's handle click on palette circles: `guess.push(colorIndex)` if length<4. Render current.
+
+Check button: if guess.length < 4 → alert message "Не enough". Show inline message maybe. Let's use a small status line in current block: "Осталось: N цветов". Actually let's show hint text.
+
+Let me write the code fully.
+
+```js
+const COLORS = [
+  {name:'Красный', color:'#e74c3c'},
+  {name:'Синий', color:'#3498db'},
+  {name:'Зелёный', color:'#2ecc71'},
+  {name:'Жёлтый', color:'#f1c40e'},
+  {name:'Фиолетовый', color:'#9b59b6'},
+  {name:'Оранжевый', color:'#e67e22'}
+];
+```
+
+Secret: pick 4 indices randomly with repeats allowed.
+
+Result algorithm:
+
+```js
+function evaluate(secret, guess) {
+  let exact = 0;
+  for (let i=0;i<4;i++) if (guess[i]===secret[i]) exact++;
+  // counts
+  const secretCounts = {}, guessCounts = {};
+  ...
+  let total = 0;
+  for each color c: total += min(secretCount[c], guessCount[c]);
+  let wrong = total - exact;
+  return {exact, wrong};
+}
+```
+
+Render result circles: exact black circles first, then wrong white circles? Order: typically pegs are arranged; classic Mastermind uses rows of 4 pegs. Let me render: black pegs then white pegs (count = exact + wrong = 4 always? Actually total matches = exact+wrong, which equals number of colors matched — that's always 4? No: total matches counts each color occurrence matched, so exact+wrong ≤ 4. Hmm, in standard Mastermind, the number of pegs equals the number of "matches" which can be less than 4. E.g., guess = [red, red, green, blue], secret = [red, green, blue, yellow]: exact = 0? guess[0]=red vs secret[0]=red → exact 1. guess[1]=red vs secret[1]=green → no. guess[2]=green vs secret[2]=blue → no. guess[3]=blue vs secret[3]=yellow → no. Total matches: red appears 2 times in guess, 1 in secret → min = 1. green 1 in guess, 1 in secret → 1. blue 1 in guess, 1 in secret → 1. yellow 0 in guess, 1 in secret → 0. total = 3. exact = 1, wrong = 2. Total pegs = 3, not 4.
+
+Hmm. The spec says "результат в виде черных и белых кружков" — number of pegs = exact + wrong. Standard is that the peg count equals total matches which can be < 4. But many implementations always show 4 pegs. Hmm. The spec doesn't specify count. I'll render exact + wrong pegs (standard), which is the authentic Mastermind. But then the row might have fewer than 4 pegs. That's fine and authentic.
+
+Hmm, but maybe simpler for a beginner: always 4 pegs where black = correct position, white = correct color wrong position. Let me think about what's most standard: In real Mastermind, the number of pegs in the result row equals the number of matches, which can be less than 4. Actually, in the classic game, you place pegs in the row and the count of pegs is the number of "correct" items total. Yes, standard: total pegs = exact + wrong.
+
+I'll implement standard: pegs = exact (black) + wrong (white), arranged black first then white. And also show text counts maybe. Let me render pegs as circles in a row.
+
+Hmm, but the spec says "результат в виде черных и белых кружков указывающие на соответствие" — it doesn't say the count must be 4. So variable count is fine. But to be safe and clear, I might also display a small text like "2 точных, 1 совпадение по цвету". Let's include a text label for clarity. Actually, let me keep the pegs and add a small caption. Hmm, maybe keep it minimal: pegs only. I'll add a small text count for accessibility (helpful). Let me include text: "●2 ●1"? Eh. I'll just do pegs plus a tiny label "N/4" hmm.
+
+Let me decide: render pegs row with exact black + wrong white, and add a caption showing counts. Actually simpler: just pegs. I'll add caption text in small font: "точных: X, по цвету: Y". That's informative. OK.
+
+Hmm, wait — maybe simpler alternative that matches "4 circles" expectation: always show 4 result circles where black = exact position match, white = color present but wrong place. But that's not accurate to the algorithm. Let me stick with standard pegs count = exact+wrong. I'll mention in comments.
+
+Actually, let me reconsider: The user's spec says result as black and white circles. The most common simple implementation: count of black + count of white = total matches. I'll do standard.
+
+Let me now write the whole file.
+
+CSS details:
+
+```css
+:root { --bg: #1f2328; ... }
+```
+
+Dark theme? Let's do a light-ish theme with dark panel? Let's use a clean design: background #f5f6fa, panels white, circles colored.
+
+Let me write:
+
+```css
+* {box-sizing:border-box; -webkit-tap-highlight-color: transparent;}
+html,body {height:100%;}
+body {margin:0; font-family: system-ui, ...; background:#eef1f6;}
+.app {display:flex; flex-direction:column; height:100dvh; max-width: 500px; margin: 0 auto;}
+```
+
+Hmm, for mobile full height: `height: 100dvh` with fallback `100vh`.
+
+Header: small title bar.
+
+History: `flex:1 1 auto; overflow-y:auto; display:flex; flex-direction:column;` with spacer.
+
+Wait — spacer inside history as direct child with flex-grow:1. But rows container... Let me put spacer as first child and rows appended after. Actually I'll have `#rows` be the container of rows and spacer separate. Simpler: history contains spacer + rows appended directly. Let me just append rows into #history directly after the spacer element. Hmm, but rebuilding innerHTML would wipe the spacer. Let me keep a dedicated `#rows` div and append rows into it; spacer is separate sibling.
+
+Structure:
+```html
+<div id="history">
+  <div class="spacer"></div>
+  <div id="rows"></div>
+</div>
+```
+`#rows` is `display:flex; flex-direction:column; gap:8px;` — hmm, but rows inside #rows won't be at bottom unless spacer pushes. Since spacer is sibling of #rows with flex-grow:1, #rows will be at bottom. Good.
+
+Row layout: `display:flex; align-items:center; gap:8px;` with `.num` fixed width, `.pegs` flex, `.result` flex.
+
+On narrow screens, we need the row to wrap? Let's keep pegs small via clamp.
+
+Let me size circles: `--peg: clamp(18px, 6vw, 34px)`.
+
+Current attempt: 4 slots each `--slot: clamp(...)`.
+
+Palette: 6 circles in 2 rows of 3 → `display:flex; flex-wrap:wrap; width: 3 circles wide`. Use grid: `grid-template-columns: repeat(3, 1fr)` with 2 rows. Circle size responsive.
+
+Buttons column: `display:flex; flex-direction:column; gap:8px;` with 2 buttons.
+
+New game button: full width at bottom.
+
+Let me write the JS:
+
+```js
+const palette = document.getElementById('palette');
+COLORS.forEach((c, i) => {
+  const btn = document.createElement('button');
+  btn.className='color-btn';
+  btn.style.background = c.color;
+  btn.dataset.index = i;
+  btn.setAttribute('aria-label', c.name);
+  btn.onclick = () => addColor(i);
+  palette.appendChild(btn);
+});
+```
+
+Current render: 4 slots.
+
+```js
+function renderCurrent() {
+  const el = document.getElementById('slots');
+  el.innerHTML = '';
+  for (let i=0;i<4;i++) {
+    const slot = document.createElement('div');
+    slot.className = 'slot';
+    if (i < guess.length) {
+      slot.style.background = COLORS[guess[i]].color;
+      slot.textContent = COLORS[guess[i]].name[0]? hmm
+    } else {
+      slot.classList.add('empty');
+    }
+    el.appendChild(slot);
+  }
+}
+```
+
+Maybe show the color name inside the slot? Might be too much. Let's show a small label under? Let me keep circles only and add a status line: "Выбено: 2 из 4".
+
+Let me include a status text in the current block: `#status`.
+
+Check:
+
+```js
+function check() {
+  if (guess.length < 4) { showStatus('Заполните все 4 цвета'); return; }
+  const res = evaluate(secret, guess);
+  attempts.push({guess:[...guess], exact:res.exact, wrong:res.wrong});
+  count++;
+  renderHistory(); scrollBottom();
+  guess = [];
+  renderCurrent();
+  if (res.exact === 4) { win(); }
+}
+```
+
+Win modal: text "Угадано за N попыток! Правильная комбинация:" + 4 circles of secret colors + button "Новая игра".
+
+Also maybe show the secret combination reveal in modal.
+
+Let me write the modal HTML dynamically.
+
+```js
+function showResultModal(title, text) {
+  const modal = document.getElementById('modal');
+  modal.classList.add('show');
+  ...
+}
+```
+
+Let me write final code carefully, with comments in Russian.
+
+Also handle "Убрать" button: pop last color; if empty, status "Пусто".
+
+Also disable check button when guess.length<4? Better: keep enabled but show message. Or disable it visually. Let me disable (opacity) when <4 colors — cleaner UX. Hmm, spec says press check after 4 colors filled. I'll disable the button when fewer than 4 colors, and show hint. Actually disabling might confuse. Let me keep it enabled and show a message "Не хватает цветов". Hmm. I'll disable it — clearer. Actually let's do both: disabled state + status text explaining. Fine.
+
+Let me write CSS for disabled buttons: `:disabled { opacity:.45; cursor:not-allowed }`.
+
+Let's also add `touch-action: manipulation` and larger tap targets.
+
+Responsive: media query for max-width 400px → smaller circles; also `@media (min-width: 600px)` → wider layout.
+
+Let me write the code now.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mastermind</title>
+<style>
+...
+</style>
+</head>
+<body>
+...
+</body>
+</html>
+```
+
+Let me write out CSS fully:
+
+```css
+:root{
+  --bg:#e8ecf3;
+  --panel:#ffffff;
+  --ink:#2b3440;
+  --accent:#3b6ef5;
+  --peg:clamp(16px, 5vw, 30px);
+  --slot:clamp(20px, 7vw, 36px);
+  --btn:clamp(44px, 10vw, 60px);
+}
+```
+
+Body:
+
+```css
+html,body{height:100%;}
+body{
+  margin:0;
+  font-family:"Segoe UI", system-ui, -apple-system, sans-serif;
+  background:var(--bg);
+  color:var(--ink);
+}
+.app{
+  display:flex;
+  flex-direction:column;
+  height:100vh; /* fallback */
+  height:100dvh;
+  max-width:520px;
+  margin:0 auto;
+  padding:8px;
+  gap:8px;
+}
+```
+
+Hmm, padding + gap. Let me use gap 10px.
+
+Header: `.top` with title and attempts counter.
+
+History:
+
+```css
+.history{
+  flex:1 1 auto;
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  background:var(--panel);
+  border-radius:12px;
+  padding:10px;
+  min-height:0; /* important for flex scroll */
+}
+.spacer{flex:1 1 auto; min-height:0;}
+#rows{display:flex; flex-direction:column; gap:8px;}
+.row{display:flex; align-items:center; gap:8px; ...}
+```
+
+Row: `.num` width 28px, `.pegs` flex 1, `.result` flex 1.
+
+Peg circles: `.peg{width:var(--peg); height:var(--peg); border-radius:50%;}` black `.peg.black{background:#000}` white `.peg.white{background:#fff; border:2px solid #2b3440}`.
+
+Hmm, white circle needs a border to be visible. Also maybe a subtle inner shadow.
+
+Current:
+
+```css
+.current{background:var(--panel); border-radius:12px; padding:10px;}
+.slots{display:flex; gap:8px; justify-content:center;}
+.slot{width:var(--slot); height:var(--slot); border-radius:50%; background:#c8ccd4;}
+.slot.empty{background:transparent; border:2px dashed #9aa0a9;}
+```
+
+Panel:
+
+```css
+.panel{display:flex; gap:10px; align-items:stretch;}
+.palette{flex:1; display:grid; grid-template-columns:repeat(3,1fr); gap:8px;}
+.actions{display:flex; flex-direction:column; gap:8px; width: ...}
+```
+
+Palette circles: `.color-btn{width:100%; aspect-ratio:1; border-radius:50%; border:none;}` Hmm, in grid with 1fr columns, the button width fills the column; aspect-ratio 1 makes it square. Good.
+
+Buttons: `.btn{...}` with padding.
+
+New game: `.new-game{width:100%;}`.
+
+Modal:
+
+```css
+.modal{position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; opacity:0; pointer-events:none; transition:.2s;}
+.modal.show{opacity:1; pointer-events:auto;}
+.card{background:var(--panel); border-radius:14px; padding:18px; max-width:90%;}
+```
+
+Let me write JS now in full.
+
+```js
+(function(){
+  const COLORS = [
+    {label:'Красный', color:'#e74c3c'},
+    {label:'Синий',  color:'#3498db'},
+    {label:'Зелёный', color:'#2ecc71'},
+    {label:'Жёлтый',  color:'#f1c40e'},
+    {label:'Фиолетовый', color:'#9b59b6'},
+    {label:'Оранжевый', color:'#e67e22'}
+  ];
+  const TOTAL = 4;
+  let secret = [];
+  let guess = [];
+  let history = [];   // {guess, exact, wrong}
+  let moves = 0;
+
+  const palette = document.getElementById('palette');
+  const slots = document.getElementById('slots');
+  const rows = document.getElementById('rows');
+  const statusEl = document.getElementById('status');
+  const checkBtn = document.getElementById('check');
+  const removeBtn = document.getElementById('remove');
+  const newBtn = document.getElementById('newGame');
+  const modal = document.getElementById('modal');
+  const modalTitle = document.getElementById('modalTitle');
+  const modalText = document.getElementById('modalText');
+  const modalPegs = document.getElementById('modalPegs');
+  const movesEl = document.getElementById('moves');
+
+  // build palette
+  COLORS.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.type='button';
+    b.className='color';
+    b.style.background=c.color;
+    b.setAttribute('aria-label', c.label);
+    b.addEventListener('click', ()=>pick(i));
+    palette.appendChild(b);
+  });
+
+  function pick(i){
+    if (guess.length >= TOTAL) { setStatus('Все 4 цвета выбраны — нажмите «Проверить»'); return; }
+    guess.push(i);
+    render();
+    setStatus(`Выбено ${guess.length} из ${TOTAL} цветов`);
+    checkBtn.disabled = guess.length < TOTAL;
+    removeBtn.disabled = guess.length === 0;
+  }
+
+  function removeLast(){
+    if (!guess.length) { setStatus('В текущей попытке нет цветов'); return; }
+    guess.pop();
+    render();
+    ...
+  }
+
+  function check(){
+    if (guess.length !== TOTAL) { setStatus('Соберите 4 цвета перед проверкой'); return; }
+    const res = evaluate(secret, guess);
+    history.push({guess: guess.slice(), exact: res.exact, wrong: res.wrong});
+    moves++;
+    guess = [];
+    render();
+    scrollBottom();
+    if (res.exact === TOTAL) finish(true);
+    else setStatus(`Попытка №${moves}: точных ${res.exact}, по цвету ${res.wrong}`);
+  }
+  ...
+})();
+```
+
+Hmm, setStatus after check — maybe show last result info. Fine.
+
+render(): render slots, rows, moves counter.
+
+renderRows():
+
+```js
+function renderRows(){
+  rows.innerHTML='';
+  history.forEach((a, idx)=>{
+    const row=document.createElement('div');
+    row.className='row';
+    const num=document.createElement('span');
+    num.className='num';
+    num.textContent = idx+1;
+    row.appendChild(num);
+    const pegs=document.createElement('div');
+    pegs.className='pegs';
+    a.guess.forEach(g=>{ const p=document.createElement('div'); p.className='peg'; p.style.background=COLORS[g].color; pegs.appendChild(p); });
+    row.appendChild(pegs);
+    const res=document.createElement('div');
+    res.className='res';
+    for (let k=0;k<a.exact;k++){ const p=document.createElement('div'); p.className='peg black'; res.appendChild(p); }
+    for (let k=0;k<a.wrong;k++){ const p=document.createElement('div'); p.className='peg white'; res.appendChild(p); }
+    row.appendChild(res);
+    rows.appendChild(row);
+  });
+}
+```
+
+scrollBottom: `document.getElementById('history').scrollTop = ...scrollHeight`.
+
+evaluate:
+
+```js
+function evaluate(secretArr, guessArr){
+  let exact=0;
+  for(let i=0;i<TOTAL;i++) if (guessArr[i]===secretArr[i]) exact++;
+  const cnt = {};
+  secretArr.forEach(c => cnt[c]=(cnt[c]||0)+1);
+  guessArr.forEach(c => cnt[c]=(cnt[c]||0)+1); // hmm careful
+```
+
+Better: two separate counts.
+
+```js
+function evaluate(secret, guess){
+  let exact = 0;
+  for (let i = 0; i < TOTAL; i++) if (guess[i] === secret[i]) exact++;
+  const sCount = {}, gCount = {};
+  secret.forEach(c => sCount[c] = (sCount[c]||0)+1);
+  guess.forEach(c => gCount[c] = (gCount[c]||0)+1);
+  let total = 0;
+  for (const key in sCount) total += Math.min(sCount[key], gCount[key]||0);
+  return { exact, wrong: total - exact };
+}
+```
+
+Note: iterating over sCount keys and using gCount[key]||0 — fine.
+
+finish(win): show modal.
+
+```js
+function finish(){
+  modalTitle.textContent = 'Победа!';
+  modalText.textContent = `Угадано за ${moves} ${attemptsWord(moves)} попыт(ок).`;
+  modalPegs.innerHTML='';
+  secret.forEach(c=>{ const p=document.createElement('div'); p.className='peg'; p.style.background=COLORS[c].color; modalPegs.appendChild(p); });
+  modal.classList.add('show');
+}
+```
+
+Plural word: attempts count with plural: 1 → "attempt", 2-4 → "attempts", 5+ → "attempts". Russian plural rules: 1 → "попытка", 2,3 → "попытки", 4,5 → "попыток", 11+ → "попыток". Let me implement simple: `moves===1 ? 'попытку' : (moves%10===2&&moves%100!==12 ? 'попытки' : 'попыток')`. Eh, let me do a simple function:
+
+```js
+function plural(n){
+  const m = n % 100;
+  if (m >= 11 && m <= 19) return 'попыток';
+  const k = n % 10;
+  if (k === 1) return 'попытку';
+  if (k >= 2 && k <= 4) return 'попытки';
+  return 'попыток';
+}
+```
+
+Text: "Угадано за N попыток" — hmm, "за 1 попытку" is accusative. Let me just use: `Угадано за ${moves} ${plural(moves)}!` where plural returns nominative-ish forms... Let me simplify: use forms "попытку/попытки/попыток" which works with "за N". Good.
+
+Also add a "Новая игра" button inside modal.
+
+New game button: resets.
+
+Also, maybe reveal secret at start? No.
+
+Let me also handle the case where the game ends — disable palette? When win, disable picking. Let me set `palette` buttons disabled after win. Actually keep simple: after finish, disable all buttons except new game.
+
+Let me write the final file. I'll add comments in Russian explaining structure.
+
+Also need `viewport-fit=cover` and safe-area padding maybe. Let's add `padding-bottom: env(safe-area-inset-bottom)` on the app.
+
+Let me now write everything out carefully.
+
+One more consideration: "в самом низу должна быть кнопка «новая игра»" — I'll place it as the last element in .app, full width.
+
+Let me also make the layout adapt: on wide screens (desktop), maybe max-width 520px centered. Fine.
+
+Let me write the code.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mastermind — угадай комбинацию</title>
+<style>
+/* ... */
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <h1>Mastermind</h1>
+    <div class="counter" id="moves">Попыток: 0</div>
+  </div>
+
+  <div class="board" id="history">
+    <div class="spacer"></div>
+    <div class="rows" id="rows"></div>
+  </div>
+
+  <div class="current" id="current">
+    <div class="slots" id="slots"></div>
+    <div class="status" id="status">Выберите 4 цвета</div>
+  </div>
+
+  <div class="panel">
+    <div class="palette" id="palette"></div>
+    <div class="actions">
+      <button class="btn" id="check">Проверить</button>
+      <button class="btn ghost" id="remove">Убрать</button>
+    </div>
+  </div>
+
+  <button class="btn wide" id="newGame">Новая игра</button>
+</div>
+
+<div class="modal" id="modal">
+  <div class="card">
+    <div class="modal-title" id="modalTitle"></div>
+    <div class="modal-text" id="modalText"></div>
+    <div class="modal-pegs" id="modalPegs"></div>
+    <button class="btn wide" id="modalNew">Новая игра</button>
+  </div>
+</div>
+
+<script> ... </script>
+</body>
+</html>
+```
+
+Now CSS. Let me write it thoroughly.
+
+```css
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: #e9edf4;
+  color: #2b3440;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  height: 100vh;      /* fallback */
+  height: 100dvh;     /* modern */
+  padding: 10px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+
+.top { display:flex; justify-content:space-between; align-items:center; }
+.top h1 { font-size: clamp(18px, 5vw, 24px); margin:0; }
+.counter { font-size: 14px; ... }
+
+.board {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 14px;
+  padding: 12px;
+  box-shadow: ...
+}
+.spacer { flex: 1 1 auto; min-height: 0; }
+.rows { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.num { width: 26px; text-align:center; font-weight:700; color:#6b7a86; flex: 0 0 26px; }
+.pegs, .res { display: flex; gap: 6px; flex: 1 1 auto; }
+.peg { width: var(--peg); height: var(--peg); border-radius: 50%; flex: 0 0 var(--peg); }
+.peg.black { background: #111; }
+.peg.white { background: #fff; border: 2px solid #111; }
+```
+
+Hmm, `.peg` with `flex: 0 0 var(--peg)` — width var. Good.
+
+Note: white peg border 2px means total size = var(--peg) + 4px? With box-sizing border-box, width includes border. Fine.
+
+Current:
+
+```css
+.current { background:#fff; border-radius:14px; padding:12px; }
+.slots { display:flex; justify-content:center; gap:10px; }
+.slot { width: var(--slot); height: var(--slot); border-radius:50%; }
+.slot.empty { background: #f2f4f8; border: 2px dashed #b0b8c2; }
+.status { margin-top:8px; text-align:center; font-size:13px; color:#6b7a86; }
+```
+
+Panel:
+
+```css
+.panel { display: flex; gap: 12px; align-items: stretch; }
+.palette { flex: 1 1 auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.color { width: 100%; aspect-ratio: 1 / 1; border: none; border-radius: 50%; cursor: pointer; }
+.actions { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; width: clamp(120px, 30vw, 180px); }
+.btn { ... }
+```
+
+Hmm, `aspect-ratio: 1` on a grid item with width 100% — the circle becomes square. Good. But grid rows: 2 rows of 3 columns → 6 items. Good.
+
+Buttons: `.btn { padding: 12px 14px; border-radius: 10px; font-size: 15px; font-weight: 600; background: #3b6ef5; color: #fff; border: none; width: 100%; }`
+
+`.ghost { background: #fff; color: #2b3440; border: 1px solid #c6cbd3; }`
+
+`.wide { width: 100%; }` for new game.
+
+Disabled: `.btn:disabled { opacity: .5; }`
+
+Modal:
+
+```css
+.modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20,25,32,.55); opacity: 0; visibility: hidden; transition: opacity .25s; }
+.modal.show { opacity: 1; visibility: visible; }
+.card { background: #fff; border-radius: 16px; padding: 20px; width: min(90%, 380px); text-align: center; }
+.modal-pegs { display: flex; justify-content: center; gap: 8px; margin: 12px 0; }
+```
+
+Media queries:
+
+```css
+@media (max-width: 380px) {
+  :root { --peg: 16px; --slot: 22px; }
+  .row { flex-wrap: wrap; }
+}
+@media (min-width: 700px) {
+  .app { max-width: 600px; }
+}
+```
+
+Hmm, careful: `:root` variables inside media query — that works since :root applies.
+
+Let me also handle scroll: after render, `history.scrollTop = history.scrollHeight`. But since spacer pushes rows to bottom, scrolling to bottom shows the last rows. Good.
+
+Also, when the game field is empty (no attempts), the spacer fills everything and rows container is empty at bottom. Fine.
+
+Let me finalize the JS code with careful handling.
+
+Also add: after win, disable palette buttons and check/remove.
+
+Let me write the whole file now.
+
+One more: the "status" text. Let me show hints.
+
+Also let's include the attempt numbering: `num.textContent = idx+1`.
+
+Let me write final answer with explanation and the full code. I'll include comments.
+
+Let me double check the bottom alignment requirement: "Угадываемые последовательности цветов в игровой зоне (в истории) нужно заполнять снизу вверх: это означает что последняя угадываемая последовательность цветов должна находиться всегда внизу, и обязательно прикреплена к нижнему краю игрового поля". With spacer + scroll-to-bottom, yes.
+
+Let me write the code.
+
+Also I should ensure `overflow-y: auto` on `.board` works with flex: `min-height: 0` needed. Yes.
+
+Let me also consider: with the spacer flex-grow, when rows overflow, the spacer collapses. Good.
+
+Actually hmm: one subtlety — `flex: 1 1 auto` on spacer means it grows to fill remaining space. If rows are taller than the board, spacer height 0. Good.
+
+Let me write the final code.
+
+I'll also add a subtle "hint" showing the secret? No.
+
+Let me produce the answer: full single HTML file + brief explanation of how it works.
+
+Let me write JS carefully:
+
+```js
+const COLORS = [
+  { name: 'Красный',    color: '#e74c3c' },
+  { name: 'Синий',      color: '#3498db' },
+  { name: 'Зелёный',    color: '#2ecc71' },
+  { name: 'Жёлтый',     color: '#f1c40e' },
+  { name: 'Фиолетовый', color: '#9b59b6' },
+  { name: 'Оранжевый',  color: '#e67e22' }
+];
+
+const TOTAL = 4;
+
+let secret = [];
+let guess  = [];
+let tries  = [];
+let moves  = 0;
+```
+
+DOM refs.
+
+Functions: newGame, pick, removeLast, check, evaluate, renderSlots, renderTries, renderStatus, scrollBoard, finish.
+
+Let me write it.
+
+```js
+function newGame() {
+  secret = Array.from({length: TOTAL}, () => Math.floor(Math.random() * COLORS.length));
+  guess = [];
+  tries = [];
+  moves = 0;
+  modal.classList.remove('show');
+  setLocked(false);
+  render();
+  setStatus('Выберите 4 цвета из палитры');
+}
+```
+
+setLocked(locked): disables palette buttons when game finished.
+
+```js
+function setLocked(v){
+  [...palette.children].forEach(b => b.disabled = v);
+}
+```
+
+render(): renderSlots + renderTries + moves counter.
+
+```js
+function render() {
+  document.getElementById('moves').textContent = 'Попыток: ' + moves;
+  renderSlots();
+  renderTries();
+  scrollBoard();
+}
+```
+
+renderSlots():
+
+```js
+function renderSlots() {
+  const el = document.getElementById('slots');
+  el.innerHTML = '';
+  for (let i = 0; i < TOTAL; i++) {
+    const s = document.createElement('div');
+    s.className = 'slot' + (i < guess.length ? ' filled' : ' empty');
+    if (i < guess.length) s.style.background = COLORS[guess[i]].color;
+    el.appendChild(s);
+  }
+  checkBtn.disabled = guess.length < TOTAL;
+  removeBtn.disabled = guess.length === 0;
+}
+```
+
+renderTries():
+
+```js
+function renderTries() {
+  const el = document.getElementById('rows');
+  el.innerHTML = '';
+  tries.forEach((t, i) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const num = document.createElement('span');
+    num.className = 'num';
+    num.textContent = i + 1;
+    row.appendChild(num);
+
+    const pegs = document.createElement('div');
+    pegs.className = 'pegs';
+    t.guess.forEach(g => {
+      const p = document.createElement('div');
+      p.className = 'peg';
+      p.style.background = COLORS[g].color;
+      pegs.appendChild(p);
+    });
+    row.appendChild(pegs);
+
+    const res = document.createElement('div');
+    res.className = 'res';
+    for (let k = 0; k < t.exact; k++) { const p=document.createElement('div'); p.className='peg black'; res.appendChild(p); }
+    for (let k = 0; k < t.wrong; k++) { const p=document.createElement('div'); p.className='peg white'; res.appendChild(p); }
+    row.appendChild(res);
+    el.appendChild(row);
+  });
+}
+```
+
+scrollBoard(): `const b = document.getElementById('history'); b.scrollTop = b.scrollHeight;`
+
+check():
+
+```js
+function check() {
+  if (guess.length !== TOTAL) { setStatus('Соберите все 4 цвета, потом «Проверить»'); return; }
+  const r = evaluate(secret, guess);
+  tries.push({ guess: guess.slice(), exact: r.exact, wrong: r.wrong });
+  moves++;
+  guess = [];
+  render();
+  if (r.exact === TOTAL) {
+    finish();
+  } else {
+    setStatus(`Попытка №${moves}: точных ${r.exact}, «есть, но не на месте» ${r.wrong}`);
+  }
+}
+```
+
+finish():
+
+```js
+function finish() {
+  document.getElementById('modalTitle').textContent = 'Комбинация угадана!';
+  document.getElementById('modalText').textContent = `Попыток: ${moves} ${plural(moves)}. Правильная последовательность:`;
+  const el = document.getElementById('modalPegs');
+  el.innerHTML = '';
+  secret.forEach(c => { const p = document.createElement('div'); p.className='peg'; p.style.background = COLORS[c].color; el.appendChild(p); });
+  modal.classList.add('show');
+  setLocked(true);
+}
+```
+
+plural:
+
+```js
+function plural(n) {
+  const m = n % 100;
+  if (m >= 11 && m <= 19) return 'попыток';
+  const k = n % 10;
+  if (k === 1) return 'попытку';
+  if (k >= 2 && k <= 4) return 'попытки';
+  return 'попыток';
+}
+```
+
+Hmm "Попыток: 3 попытки" — awkward. Let me phrase: `Угадано за ${moves} ${plural(moves)}!` where plural gives "попытку/попытки/попыток". So "Угадано за 3 попытки!" Hmm, "за 3 попытки" is correct accusative? Actually "за три попытки" — yes, accusative of "попытки" is "попытки". And "за одну попытку". And "за пять попыток". So the forms work. Good: text = `Угадано за ${moves} ${plural(moves)}!`.
+
+Let me finalize.
+
+Also the modal has a "Новая игра" button that calls newGame.
+
+Let me write the final answer. I'll add brief explanation before/after the code.
+
+Let me double-check CSS for `.row` wrapping on narrow screens: `.row { display:flex; align-items:center; gap:8px; }` with `.pegs` and `.res` flex:1. On very narrow screens the circles might overflow. Use `flex-wrap: wrap` maybe. Let me set `.row { flex-wrap: wrap }` hmm that could break alignment. Let me instead keep nowrap and reduce peg size via clamp. With 6 circles max (4 guess + up to 4 result) plus number... On a 320px wide screen: padding 10px each side → 300px inner; minus board padding 12px each → 276px; number 26px + gaps... 4 pegs at 16px = 64px + gaps 6*3=18 → 82; result up to 4 pegs 16px → similar. Total ~ 26+8+82+8+82 = 182. Fits. Good.
+
+Let me set `--peg: clamp(14px, 4.5vw, 28px)`.
+
+OK, writing final.
+
+Also add `overflow-x: hidden` maybe not needed.
+
+Let me write the answer now with the complete file.
+
+I'll also mention how to run locally (open file in browser).
+
+Let me write the code in one block.
+
+Final check on the panel layout: "Панель управления состоит из блока с 6 разноцветными кругами (конфигурация 3+3 в две строки) и справа от блока с цветами будет блок из 2 кнопок («проверить» и «убрать» — расположены друг под другом) в самом низу должна быть кнопка «новая игра»."
+
+So: panel row = [palette | actions column], then below panel the "new game" button. I've got that. Good.
+
+Let me write it out.
+
+I'll include the CSS variables and responsive tweaks.
+
+One more thing: I should make the board scrollable and the last attempt visible. Also add `scroll-behavior` maybe.
+
+Let me write final answer.

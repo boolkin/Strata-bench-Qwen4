@@ -1,0 +1,15 @@
+{
+  "profile": "p1",
+  "profile_title": "Профиль 1 — IQ4_XS",
+  "task": "tower_defense",
+  "task_title": "Tower Defense",
+  "seed": 40401,
+  "status": "pass",
+  "note": "",
+  "gen_tps": 97.8,
+  "gen_n": 15848,
+  "reasoning_n": 5956,
+  "prompt_n": 117,
+  "wall_s": 162.43810000000002,
+  "finish": "stop"
+}

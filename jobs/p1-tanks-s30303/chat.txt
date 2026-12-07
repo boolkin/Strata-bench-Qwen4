@@ -1,0 +1,514 @@
+# Battle City Clone
+
+A complete tank battle game in one HTML file — keyboard on desktop, virtual joystick + fire button on mobile.
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Battle City</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; background:#000; overflow:hidden; font-family:'Courier New',monospace; touch-action:none; }
+  #wrap { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; }
+  #hud {
+    color:#fff; font-size:13px; letter-spacing:1px; display:flex; gap:14px; flex-wrap:wrap;
+    justify-content:center; padding:4px 8px; text-shadow:0 0 4px #0ff3;
+  }
+  #hud b { color:#fd3; }
+  #stage { position:relative; }
+  canvas {
+    display:block; background:#000; image-rendering:pixelated;
+    width:min(96vw, calc(100vh - 130px)); height:auto; aspect-ratio:1/1;
+    border:2px solid #444;
+  }
+  #overlay {
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.75); color:#fff; text-align:center; cursor:pointer; padding:10px;
+  }
+  #overlay h1 { color:#fd3; font-size:min(9vw,42px); letter-spacing:4px; margin-bottom:10px; text-shadow:2px 2px 0 #a30; }
+  #overlay p { font-size:min(3.6vw,15px); line-height:1.7; color:#ccc; }
+  #overlay .blink { animation:bl 1s steps(2) infinite; color:#7f7; margin-top:14px; }
+  @keyframes bl { 50% { opacity:0; } }
+  .hidden { display:none !important; }
+  /* Touch controls */
+  #touch { display:none; }
+  body.touchmode #touch { display:block; }
+  #stick {
+    position:fixed; left:18px; bottom:18px; width:130px; height:130px; border-radius:50%;
+    background:rgba(255,255,255,.07); border:2px solid rgba(255,255,255,.25); z-index:10; touch-action:none;
+  }
+  #knob {
+    position:absolute; left:50%; top:50%; width:54px; height:54px; border-radius:50%;
+    background:rgba(255,220,80,.35); border:2px solid rgba(255,220,80,.7);
+    transform:translate(-50%,-50%); pointer-events:none;
+  }
+  #fireBtn {
+    position:fixed; right:22px; bottom:26px; width:86px; height:86px; border-radius:50%;
+    background:rgba(255,60,60,.25); border:2px solid rgba(255,80,80,.7); z-index:10;
+    color:#fcc; font:bold 16px 'Courier New',monospace; display:flex; align-items:center; justify-content:center;
+    touch-action:none; user-select:none;
+  }
+  #fireBtn:active { background:rgba(255,60,60,.55); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hud">
+    <span>SCORE <b id="hScore">0</b></span>
+    <span>HI <b id="hHi">0</b></span>
+    <span>STAGE <b id="hStage">1</b></span>
+    <span>LIVES <b id="hLives">3</b></span>
+    <span>ENEMIES <b id="hEn">0</b></span>
+  </div>
+  <div id="stage">
+    <canvas id="game" width="416" height="416"></canvas>
+    <div id="overlay">
+      <h1>BATTLE CITY</h1>
+      <p>Defend your base 🦅 from enemy tanks!<br>
+      ⌨️ Arrows / WASD to move &nbsp;·&nbsp; SPACE to fire<br>
+      📱 On-screen joystick &amp; FIRE button<br>
+      ⭐ Star: pierce steel &nbsp; 🛡 Shield: invincible &nbsp; ❤ Extra life</p>
+      <p class="blink">— PRESS ENTER OR TAP TO START —</p>
+    </div>
+  </div>
+</div>
+<div id="touch">
+  <div id="stick"><div id="knob"></div></div>
+  <div id="fireBtn">FIRE</div>
+</div>
+
+<script>
+"use strict";
+/* ================= CONSTANTS ================= */
+const TILE=16, COLS=26, ROWS=26, W=COLS*TILE, H=ROWS*TILE, TS=14;
+const cv=document.getElementById('game'), ctx=cv.getContext('2d');
+const overlay=document.getElementById('overlay');
+
+/* tiles: 0 empty,1 brick,2 steel,3 water,4 forest,5 base */
+let map=[], state='menu', level=1, score=0, lives=3;
+let hi=+(localStorage.getItem('bc_hi')||0);
+let player=null, enemies=[], bullets=[], booms=[], powerups=[];
+let toSpawn=0, spawnTimer=0, spawnIdx=0, aliveMax=4, clearTimer=0, overTimer=0, time=0;
+
+/* ================= AUDIO ================= */
+let AC=null;
+function initAudio(){ if(!AC){ try{ AC=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } if(AC&&AC.state==='suspended')AC.resume(); }
+function beep(f,dur,type,vol,slide){
+  if(!AC)return;
+  const o=AC.createOscillator(), g=AC.createGain(), t=AC.currentTime;
+  o.type=type||'square'; o.frequency.setValueAtTime(f,t);
+  if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+dur);
+  g.gain.setValueAtTime(vol||.12,t); g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t+dur);
+}
+function noise(dur,vol){
+  if(!AC)return;
+  const n=AC.sampleRate*dur, buf=AC.createBuffer(1,n,AC.sampleRate), d=buf.getChannelData(0);
+  for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);
+  const s=AC.createBufferSource(), g=AC.createGain();
+  s.buffer=buf; g.gain.value=vol||.25; s.connect(g).connect(AC.destination); s.start();
+}
+const sndShoot=()=>beep(880,.08,'square',.08,220);
+const sndHit=()=>{noise(.25,.3);beep(120,.25,'sawtooth',.15,40);};
+const sndBigBoom=()=>{noise(.6,.4);beep(60,.6,'sawtooth',.2,30);};
+const sndPower=()=>beep(523,.3,'square',.12,1046);
+
+/* ================= MAP ================= */
+function genMap(){
+  map=Array.from({length:ROWS},()=>Array(COLS).fill(0));
+  // base (2x2 eagle) + brick guard
+  map[24][12]=map[24][13]=map[25][12]=map[25][13]=5;
+  for(let c=11;c<=14;c++)map[23][c]=1;
+  map[24][11]=map[24][14]=map[25][11]=map[25][14]=1;
+  // scatter terrain
+  for(let r=2;r<=22;r++)for(let c=1;c<=24;c++){
+    const v=Math.random();
+    if(v<.30)map[r][c]=1; else if(v<.36)map[r][c]=2; else if(v<.40)map[r][c]=3; else if(v<.46)map[r][c]=4;
+  }
+  // open corridors for flow
+  for(const r of [9,17])for(let c=0;c<COLS;c++)if(Math.random()<.75)map[r][c]=0;
+  const clear=(r,c)=>{ if(r>=0&&r<ROWS&&c>=0&&c<COLS)map[r][c]=0; };
+  // enemy spawn zones (top)
+  [[0,0],[0,1],[1,0],[1,1],[0,12],[0,13],[1,12],[1,13],[0,24],[0,25],[1,24],[1,25]]
+    .forEach(([r,c])=>clear(r,c));
+  // player spawn zones (bottom)
+  [[24,8],[25,8],[23,8],[23,9],[24,17],[25,17],[23,16],[23,17]]
+    .forEach(([r,c])=>clear(r,c));
+}
+
+/* ================= ENTITIES ================= */
+function makePlayer(){ return {x:8*TILE+1,y:24*TILE+1,dir:0,spd:55,hp:1,cool:0,shield:3,star:0,isP:true,color:'#e8c840',spawnT:0}; }
+const ETYPES=[
+  {spd:35,hp:1,color:'#b8b8b8',score:100},
+  {spd:65,hp:1,color:'#d8c832',score:200},
+  {spd:35,hp:2,color:'#5aa85a',score:300},
+  {spd:45,hp:1,color:'#c85050',score:400},
+];
+function spawnEnemy(){
+  const spots=[[0,0],[0,12],[0,24]];
+  const [r,c]=spots[spawnIdx++%3];
+  const x=c*TILE+1, y=r*TILE+1;
+  for(const t of enemies) if(Math.abs(t.x-x)<TS&&Math.abs(t.y-y)<TS) return false;
+  const roll=Math.random();
+  const type= roll<.45?0 : roll<.68?1 : roll<.86?2 : 3;
+  const E=ETYPES[type];
+  enemies.push({x,y,dir:2,spd:E.spd,hp:E.hp,color:E.color,score:E.score,type,
+    cool:0,aiT:0,shootT:1+Math.random()*2,spawnT:1,carry:type===3||Math.random()<.25});
+  return true;
+}
+function setDir(t,d){
+  if(t.dir===d)return;
+  t.dir=d;
+  // snap perpendicular axis for clean turns
+  const snap=v=>Math.round((v-1)/TILE)*TILE+1;
+  if(d===1||d===3){ const s=snap(t.y); if(canStand(t,t.x,s))t.y=s; }
+  else { const s=snap(t.x); if(canStand(t,s,t.y))t.x=s; }
+}
+function solidAt(px,py){
+  const c=Math.floor(px/TILE), r=Math.floor(py/TILE);
+  if(c<0||c>=COLS||r<0||r>=ROWS)return true;
+  const t=map[r][c]; return t===1||t===2||t===3||t===5;
+}
+function canStand(t,nx,ny){
+  if(nx<0||ny<0||nx+TS>W||ny+TS>H)return false;
+  const a=nx+1,b=nx+TS-1,c2=ny+1,d=ny+TS-1;
+  if(solidAt(a,c2)||solidAt(b,c2)||solidAt(a,d)||solidAt(b,d))return false;
+  const others = t.isP? enemies : [player,...enemies.filter(e=>e!==t)];
+  for(const o of others){
+    if(!o||o===t)continue;
+    if(nx<o.x+TS-2&&nx+TS-2>o.x&&ny<o.y+TS-2&&ny+TS-2>o.y)return false;
+  }
+  return true;
+}
+function tryMove(t,dx,dy,dt){
+  const nx=t.x+dx*t.spd*dt, ny=t.y+dy*t.spd*dt;
+  if(canStand(t,nx,ny)){ t.x=nx; t.y=ny; return true; }
+  return false;
+}
+const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];
+function fire(t){
+  const [dx,dy]=DIRS[t.dir];
+  bullets.push({x:t.x+7+dx*8, y:t.y+7+dy*8, vx:dx*230, vy:dy*230, p:t.isP, power:t.isP?t.star>0:t.type===3});
+  if(t.isP)sndShoot(); 
+}
+function boom(x,y,big){ booms.push({x,y,t:0,dur:big?.7:.3,big}); if(big)sndBigBoom(); else noise(.15,.15); }
+
+/* ================= GAME FLOW ================= */
+function newLevel(){
+  genMap();
+  enemies=[];bullets=[];booms=[];powerups=[];
+  player=makePlayer();
+  toSpawn=Math.min(10+2*(level-1),20); spawnTimer=1; spawnIdx=0;
+  state='play';
+}
+function startGame(){ initAudio(); level=1;score=0;lives=3; newLevel(); overlay.classList.add('hidden'); }
+function gameOver(){
+  state='over'; overTimer=1.5; sndBigBoom();
+  if(score>hi){hi=score;localStorage.setItem('bc_hi',hi);}
+  setTimeout(()=>{
+    overlay.innerHTML='<h1>GAME OVER</h1><p>SCORE: '+score+' &nbsp; BEST: '+hi+'</p><p class="blink">— TAP OR PRESS ENTER —</p>';
+    overlay.classList.remove('hidden');
+  },1200);
+}
+function killPlayer(){
+  boom(player.x+7,player.y+7,true);
+  lives--;
+  if(lives<=0){ gameOver(); return; }
+  player.x=8*TILE+1; player.y=24*TILE+1; player.dir=0; player.shield=3; player.star=0;
+}
+
+/* ================= UPDATE ================= */
+function aiDir(t){
+  const r=Math.random();
+  let tx,ty;
+  if(r<.4){ tx=12.5*TILE; ty=24.5*TILE; }
+  else if(r<.7&&player){ tx=player.x+7; ty=player.y+7; }
+  else return Math.floor(Math.random()*4);
+  const dx=tx-(t.x+7), dy=ty-(t.y+7);
+  if(Math.abs(dx)>Math.abs(dy))return dx>0?1:3;
+  return dy>0?2:0;
+}
+function update(dt){
+  time+=dt;
+  booms=booms.filter(b=>(b.t+=dt)<b.dur);
+  if(state!=='play')return;
+
+  /* --- player --- */
+  const p=player;
+  if(p.shield>0)p.shield-=dt;
+  if(p.star>0)p.star-=dt;
+  p.cool-=dt;
+  let dir=touchDir;
+  if(dir<0)dir=keyDir();
+  if(dir>=0){
+    if(dir!==p.dir)setDir(p,dir);
+    const [dx,dy]=DIRS[dir];
+    tryMove(p,dx,dy,dt);
+  }
+  if((keys.fire||touchFire)&&p.cool<=0){
+    const mine=bullets.filter(b=>b.p).length;
+    const max=p.star>0?2:1;
+    if(mine<max){ fire(p); p.cool=p.star>0?.22:.35; }
+  }
+
+  /* --- enemy spawning --- */
+  if(toSpawn>0){
+    spawnTimer-=dt;
+    if(spawnTimer<=0&&enemies.length<aliveMax){
+      if(spawnEnemy()){ toSpawn--; spawnTimer=2.5; } else spawnTimer=.4;
+    }
+  }
+
+  /* --- enemies --- */
+  for(const e of enemies){
+    if(e.spawnT>0){ e.spawnT-=dt; continue; }
+    e.aiT-=dt; e.shootT-=dt;
+    if(e.aiT<=0){ setDir(e,aiDir(e)); e.aiT=.5+Math.random()*1.3; }
+    const [dx,dy]=DIRS[e.dir];
+    if(!tryMove(e,dx,dy,dt)){ setDir(e,aiDir(e)); e.aiT=Math.max(e.aiT,.25); }
+    if(e.shootT<=0){ fire(e); e.shootT=.9+Math.random()*1.8; }
+  }
+
+  /* --- bullets --- */
+  const dead=new Set();
+  for(const b of bullets){
+    b.x+=b.vx*dt; b.y+=b.vy*dt;
+    if(b.x<0||b.x>W||b.y<0||b.y>H){ dead.add(b); continue; }
+    // vs bullet
+    for(const o of bullets){
+      if(o!==b&&!dead.has(o)&&o.p!==b.p&&Math.abs(o.x-b.x)<7&&Math.abs(o.y-b.y)<7){ dead.add(b);dead.add(o); }
+    }
+    if(dead.has(b))continue;
+    // vs tiles
+    const c=Math.floor(b.x/TILE), r=Math.floor(b.y/TILE);
+    if(c>=0&&c<COLS&&r>=0&&r<ROWS){
+      const t=map[r][c];
+      if(t===1){ map[r][c]=0; boom(b.x,b.y,false); dead.add(b); continue; }
+      if(t===2){ if(b.power){map[r][c]=0;boom(b.x,b.y,false);} else boom(b.x,b.y,false); dead.add(b); continue; }
+      if(t===5){ map[r][c]=0; boom(12.5*TILE,24.5*TILE,true); dead.add(b); gameOver(); return; }
+    }
+    // vs tanks
+    if(b.p){
+      for(const e of enemies){
+        if(e.spawnT>0)continue;
+        if(b.x>e.x&&b.x<e.x+TS&&b.y>e.y&&b.y<e.y+TS){
+          dead.add(b); e.hp--;
+          if(e.hp<=0){
+            boom(e.x+7,e.y+7,true); score+=e.score;
+            if(e.carry)dropPower(e.x+7,e.y+7);
+            enemies.splice(enemies.indexOf(e),1);
+          } else { boom(b.x,b.y,false); e.color='#fff'; setTimeout(()=>{if(enemies.includes(e))e.color=ETYPES[e.type].color;},120); }
+          break;
+        }
+      }
+    } else if(state==='play'){
+      if(p.shield<=0&&b.x>p.x&&b.x<p.x+TS&&b.y>p.y&&b.y<p.y+TS){ dead.add(b); killPlayer(); return; }
+    }
+  }
+  bullets=bullets.filter(b=>!dead.has(b));
+
+  /* --- powerups --- */
+  powerups=powerups.filter(u=>{
+    u.t-=dt;
+    if(b.x===undefined||true){}
+    if(b.x===undefined){}
+    const px=p.x,py=p.y;
+    if(u.x>px-4&&u.x<px+TS+4&&u.y>py-4&&u.y<py+TS+4){
+      sndPower();
+      if(u.type==='star')p.star=12;
+      else if(u.type==='shield')p.shield=8;
+      else lives++;
+      score+=50;
+      return false;
+    }
+    return u.t>0;
+  });
+
+  /* --- level clear --- */
+  if(state==='play'&&toSpawn===0&&enemies.length===0){
+    state='clear'; clearTimer=2;
+    score+=1000;
+    setTimeout(()=>{ if(state==='clear'){ level++; newLevel(); } },2000);
+  }
+}
+function dropPower(x,y){
+  const r=Math.random();
+  powerups.push({x,y,type:r<.4?'star':r<.8?'shield':'life',t:12});
+}
+
+/* ================= RENDER ================= */
+function drawTile(r,c){
+  const t=map[r][c], x=c*TILE, y=r*TILE;
+  if(t===1){
+    ctx.fillStyle='#8a3b28'; ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle='#5e2417';
+    ctx.fillRect(x,y+7,TILE,2); ctx.fillRect(x+7,y,2,8); ctx.fillRect(x+3,y+9,2,7); ctx.fillRect(x+11,y+9,2,7);
+  } else if(t===2){
+    ctx.fillStyle='#8f8f8f'; ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle='#d0d0d0'; ctx.fillRect(x+2,y+2,5,5); ctx.fillRect(x+9,y+9,5,5);
+    ctx.fillStyle='#555'; ctx.fillRect(x+9,y+2,5,5); ctx.fillRect(x+2,y+9,5,5);
+  } else if(t===3){
+    ctx.fillStyle='#1a4a8a'; ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle='#2f6ab5';
+    const o=Math.floor(time*4)%8;
+    ctx.fillRect(x+((o)%16),y+3,6,2); ctx.fillRect(x+((o+8)%16),y+11,6,2);
+  } else if(t===4){
+    ctx.fillStyle='#1e5a1e'; ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle='#2f8a2f';
+    ctx.fillRect(x+2,y+2,4,4);ctx.fillRect(x+10,y+4,4,4);ctx.fillRect(x+4,y+10,4,4);ctx.fillRect(x+11,y+11,3,3);
+  } else if(t===5){
+    // eagle base
+    ctx.fillStyle='#7a6a20'; ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle='#fd3';
+    ctx.beginPath();
+    ctx.moveTo(x+8,y+2); ctx.lineTo(x+13,y+9); ctx.lineTo(x+8,y+7); ctx.lineTo(x+3,y+9); ctx.closePath(); ctx.fill();
+    ctx.fillRect(x+6,y+8,4,6);
+  }
+}
+function drawTank(t){
+  if(t.spawnT>0){
+    // spawn star effect
+    ctx.save(); ctx.translate(t.x+7,t.y+7); ctx.rotate(time*8);
+    ctx.strokeStyle='#fff'; ctx.lineWidth=2;
+    ctx.beginPath();
+    for(let i=0;i<4;i++){ ctx.moveTo(0,-8);ctx.lineTo(0,8); ctx.rotate(Math.PI/4); }
+    ctx.stroke(); ctx.restore();
+    return;
+  }
+  ctx.save(); ctx.translate(t.x+7,t.y+7); ctx.rotate(t.dir*Math.PI/2);
+  const c=t.color;
+  ctx.fillStyle='#222'; ctx.fillRect(-7,-7,3,14); ctx.fillRect(4,-7,3,14);
+  ctx.fillStyle='#666';
+  for(let i=-6;i<7;i+=4){ ctx.fillRect(-7,i,3,2); ctx.fillRect(4,i,3,2); }
+  ctx.fillStyle=c; ctx.fillRect(-4,-6,8,12);
+  ctx.fillStyle='rgba(255,255,255,.25)'; ctx.fillRect(-4,-6,8,3);
+  ctx.fillStyle=c; ctx.beginPath(); ctx.arc(0,0,3.5,0,7); ctx.fill();
+  ctx.fillStyle='#333'; ctx.fillRect(-1,-9,2,7);
+  ctx.restore();
+  if(t.isP&&t.shield>0){
+    ctx.strokeStyle= Math.floor(time*10)%2?'#7ff':'#f7f';
+    ctx.lineWidth=2; ctx.strokeRect(t.x-2,t.y-2,TS+4,TS+4);
+  }
+}
+function render(){
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)if(map[r]&&map[r][c]&&map[r][c]!==4)drawTile(r,c);
+  // powerups
+  for(const u of powerups){
+    if(u.t<3&&Math.floor(time*8)%2)continue;
+    ctx.fillStyle='#000'; ctx.fillRect(u.x-8,u.y-8,16,16);
+    ctx.strokeStyle='#fff'; ctx.strokeRect(u.x-8,u.y-8,16,16);
+    ctx.fillStyle=u.type==='star'?'#fd3':u.type==='shield'?'#7ff':'#f66';
+    ctx.font='bold 11px monospace'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(u.type==='star'?'★':u.type==='shield'?'S':'+',u.x,u.y+1);
+  }
+  if(player&&state!=='menu')drawTank(player);
+  for(const e of enemies)drawTank(e);
+  // bullets
+  ctx.fillStyle='#fff';
+  for(const b of bullets)ctx.fillRect(b.x-2,b.y-2,4,4);
+  // forest overlay
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)if(map[r]&&map[r][c]===4)drawTile(r,c);
+  // explosions
+  for(const b of booms){
+    const k=b.t/b.dur, R=(b.big?26:10)*k;
+    ctx.fillStyle=k<.4?'#fff':k<.7?'#fc3':'#f50';
+    ctx.beginPath(); ctx.arc(b.x,b.y,R,0,7); ctx.fill();
+    ctx.fillStyle='#000';
+    ctx.beginPath(); ctx.arc(b.x,b.y,R*.45,0,7); ctx.fill();
+  }
+  if(state==='clear'){
+    ctx.fillStyle='#fd3'; ctx.font='bold 22px monospace'; ctx.textAlign='center';
+    ctx.fillText('STAGE CLEAR!',W/2,H/2);
+  }
+}
+
+/* ================= HUD ================= */
+const hScore=document.getElementById('hScore'),hHi=document.getElementById('hHi'),
+      hStage=document.getElementById('hStage'),hLives=document.getElementById('hLives'),hEn=document.getElementById('hEn');
+function hud(){
+  hScore.textContent=score; hHi.textContent=Math.max(hi,score);
+  hStage.textContent=level; hLives.textContent=Math.max(lives,0);
+  hEn.textContent=toSpawn+enemies.length;
+}
+
+/* ================= INPUT: keyboard ================= */
+const keys={};
+let heldDirs=[];
+addEventListener('keydown',e=>{
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
+  initAudio();
+  if((e.key==='Enter'||e.key===' ')&&(state==='menu'||state==='over'&&!overlay.classList.contains('hidden'))){
+    if(state==='menu'||state==='over'){ startGame(); return; }
+  }
+  keys.fire=e.key===' ';
+  const d={ArrowUp:0,ArrowRight:1,ArrowDown:2,ArrowLeft:3,w:0,d:1,s:2,a:3,W:0,D:1,S:2,A:3}[e.key];
+  if(d!==undefined&&!heldDirs.includes(d))heldDirs.push(d);
+});
+addEventListener('keyup',e=>{
+  if(e.key===' ')keys.fire=false;
+  const d={ArrowUp:0,ArrowRight:1,ArrowDown:2,ArrowLeft:3,w:0,d:1,s:2,a:3,W:0,D:1,S:2,A:3}[e.key];
+  if(d!==undefined)heldDirs=heldDirs.filter(x=>x!==d);
+});
+function keyDir(){ return heldDirs.length?heldDirs[heldDirs.length-1]:-1; }
+
+/* ================= INPUT: touch ================= */
+let touchDir=-1, touchFire=false;
+const stick=document.getElementById('stick'), knob=document.getElementById('knob'), fireBtn=document.getElementById('fireBtn');
+if(matchMedia('(pointer:coarse)').matches||'ontouchstart' in window)document.body.classList.add('touchmode');
+let stickId=null;
+function stickMove(e){
+  const r=stick.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2;
+  let dx=e.clientX-cx, dy=e.clientY-cy;
+  const len=Math.hypot(dx,dy), max=r.width/2-10;
+  if(len>max){dx*=max/len;dy*=max/len;}
+  knob.style.transform=`translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  if(len>14)touchDir=Math.abs(dx)>Math.abs(dy)?(dx>0?1:3):(dy>0?2:0);
+  else touchDir=-1;
+}
+stick.addEventListener('pointerdown',e=>{e.preventDefault();initAudio();stickId=e.pointerId;stick.setPointerCapture(e.pointerId);stickMove(e);});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===stickId){e.preventDefault();stickMove(e);}});
+const stickEnd=e=>{if(e.pointerId===stickId){stickId=null;touchDir=-1;knob.style.transform='translate(-50%,-50%)';}};
+stick.addEventListener('pointerup',stickEnd); stick.addEventListener('pointercancel',stickEnd);
+fireBtn.addEventListener('pointerdown',e=>{e.preventDefault();initAudio();touchFire=true;});
+fireBtn.addEventListener('pointerup',()=>touchFire=false);
+fireBtn.addEventListener('pointercancel',()=>touchFire=false);
+overlay.addEventListener('pointerdown',()=>{initAudio(); if(state==='menu'||(state==='over'&&!overlay.classList.contains('hidden')))startGame();});
+addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ================= LOOP ================= */
+let last=performance.now();
+function loop(now){
+  const dt=Math.min((now-last)/1000,.05); last=now;
+  update(dt); render(); hud();
+  requestAnimationFrame(loop);
+}
+genMap(); // background for menu
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
+```
+
+## Features
+
+**Gameplay**
+- 🧱 Destructible brick walls, indestructible steel, water, and forests (hide tanks)
+- 🦅 Defend your base — if an enemy shell hits the eagle, it's game over
+- 👾 4 enemy types: normal, fast (yellow), armored (green, 2 HP), and power-carrying (red)
+- ⭐ Power-ups: **Star** (pierces steel, double shots, faster), **Shield**, **Extra life**
+- Progressive stages with more enemies each round
+
+**Controls**
+- **Desktop:** Arrows/WASD to move, Space to fire, Enter to start
+- **Mobile:** Virtual joystick (left) + fire button (right), auto-detected on touch devices
+
+**Technical**
+- Zero dependencies, single file, pure Canvas + Web Audio (retro sound effects, no audio files)
+- Responsive scaling, tanks auto-snap to grid for clean turns, enemy AI that hunts your base and player
+- High score saved in `localStorage`
+
+Just save it as `battlecity.html` and open in any browser.

@@ -1,0 +1,15 @@
+{
+  "profile": "p3",
+  "profile_title": "Профиль 3 — Compact q4lite",
+  "task": "breakout",
+  "task_title": "Arkanoid / Breakout",
+  "seed": 50502,
+  "status": "pass",
+  "note": "",
+  "gen_tps": 76.3,
+  "gen_n": 52137,
+  "reasoning_n": 49102,
+  "prompt_n": 82,
+  "wall_s": 683.442,
+  "finish": "stop"
+}

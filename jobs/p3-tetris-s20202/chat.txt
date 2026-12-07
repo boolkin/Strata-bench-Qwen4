@@ -1,0 +1,291 @@
+Вот полноценная игра Тетрис в одном HTML-файле. Сохраните её как `tetris.html` и откройте в браузере.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Тетрис</title>
+<style>
+  body {
+    margin: 0;
+    background: #111;
+    color: #eee;
+    font-family: "Segoe UI", Arial, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+  }
+  .wrap { display: flex; gap: 24px; align-items: flex-start; }
+  canvas { border: 3px solid #444; background: #000; }
+  .panel { width: 160px; }
+  .stat { margin: 10px 0; font-size: 18px; }
+  .hint { margin-top: 20px; font-size: 13px; color: #888; line-height: 1.6; }
+  #overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.85);
+    display: flex; flex-direction: column;
+    justify-content: center; align-items: center;
+    gap: 20px; font-size: 28px;
+  }
+  button {
+    padding: 12px 30px; font-size: 18px; cursor: pointer;
+    background: #333; color: #eee; border: 2px solid #666;
+  }
+  button:hover { background: #555; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <canvas id="board" width="300" height="600"></canvas>
+  <div class="panel">
+    <div class="stat">Счёт: <span id="score">0</span></div>
+    <div class="stat">Уровень: <span id="level">1</span></div>
+    <div class="stat">Линии: <span id="lines">0</span></div>
+    <div class="stat">Следующая: <canvas id="next" width="120" height="120"></canvas></div>
+    <div class="hint">
+      ← / → — движение<br>
+      ↓ — мягное падение<br>
+      ↑ — поворот<br>
+      Space — мгновенный сброс<br>
+      P — пауза
+    </div>
+  </div>
+</div>
+
+<div id="overlay">
+  <div id="msg">Нажмите «Начать» или пробел</div>
+  <button id="btn">Начать</button>
+</div>
+
+<script>
+const COLS = 10, ROWS = 20, CELL = 30;
+
+// Фигуры (матрицы) и их цвета
+const SHAPES = [
+  [[0,1,1,1,1],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0]], // I
+  [[1,1],[1,1]],                                      // O
+  [[0,1,0],[1,1,1],[0,0,0]],                          // T
+  [[1,0,0],[1,1,1],[0,0,0]],                          // L
+  [[0,0,1],[1,1,1],[0,0,0]],                          // J
+  [[0,1,1],[1,1,0],[0,0,0]],                          // S
+  [[1,1,0],[0,1,1],[0,0,0]]                           // Z
+];
+const COLORS = ['#00f0f0','#f0f000','#a000a0','#f0a000','#0f5ff0','#00f000','#f00000'];
+
+const boardCanvas = document.getElementById('board');
+const ctx = boardCanvas.getContext('2d');
+const nextCanvas = document.getElementById('next');
+const nctx = nextCanvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const msg = document.getElementById('msg');
+const btn = document.getElementById('btn');
+
+let board, current, next, score, lines, level, dropInterval, lastDrop, gameOver, paused;
+
+function newBoard() {
+  return Array.from({length: ROWS}, () => Array(COLS).fill(0));
+}
+
+function randomType() {
+  return Math.floor(Math.random() * SHAPES.length);
+}
+
+function spawn() {
+  const t = randomType();
+  current = { shape: SHAPES[t], color: COLORS[t], x: Math.floor(COLS/2) - Math.ceil(SHAPES[t][0].length/2), y: 0 };
+  next = { type: randomType() };
+  if (collides(current.shape, current.x, current.y)) endGame();
+}
+
+function collides(shape, x, y) {
+  for (let r = 0; r < shape.length; r++) {
+    for (let c = 0; c < shape[0].length; c++) {
+      if (shape[r][c]) {
+        const bx = x + c, by = y + r;
+        if (bx < 0 || bx >= COLS || by >= ROWS) return true;
+        if (board[by][bx] !== 0) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function rotateClockwise(shape) {
+  const rows = shape.length, cols = shape[0].length;
+  const res = [];
+  for (let i = 0; i < cols; i++) {
+    res.push([]);
+    for (let j = 0; j < rows; j++) res[i].push(shape[j][i]);
+  }
+  return res.map(r => r.reverse());
+}
+
+function move(dx, dy) {
+  if (!collides(current.shape, current.x + dx, current.y + dy)) {
+    current.x += dx;
+    current.y += dy;
+  }
+}
+
+function rotate() {
+  const rotated = rotateClockwise(current.shape);
+  // Простые "кики" стен: сдвиг влево/вправо/вверх, если после поворота есть колзия
+  const offsets = [[0,0],[-1,0],[1,0],[0,-1]];
+  for (const [dx, dy] of offsets) {
+    if (!collides(rotated, current.x + dx, current.y + dy)) {
+      current.shape = rotated;
+      current.x += dx;
+      current.y += dy;
+      return;
+    }
+  }
+}
+
+function lockAndClear() {
+  for (let r = 0; r < current.shape.length; r++) {
+    for (let c = 0; c < current.shape[0].length; c++) {
+      if (current.shape[r][c]) {
+        const by = current.y + r, bx = current.x + c;
+        if (by >= 0 && by < ROWS && bx >= 0 && bx < COLS) {
+          board[by][bx] = current.color;
+        }
+      }
+    }
+  }
+  let cleared = 0;
+  for (let r = ROWS - 1; r >= 0; r--) {
+    if (board[r].every(v => v !== 0)) {
+      board.splice(r, 1);
+      board.unshift(Array(COLS).fill(0));
+      cleared++;
+    }
+  }
+  if (cleared) {
+    lines += cleared;
+    score += cleared * 10 * level;
+    if (lines % 10 === 0) {
+      level++;
+      dropInterval = Math.max(100, 1000 - (level - 1) * 80);
+    }
+    updateStats();
+  }
+  spawn();
+}
+
+function softDrop() {
+  if (!collides(current.shape, current.x, current.y + 1)) {
+    current.y++;
+    lastDrop = performance.now(); // ускорить автоматическое падение
+  } else {
+    lockAndClear();
+  }
+}
+
+function hardDrop() {
+  while (!collides(current.shape, current.x, current.y + 1)) current.y++;
+  lockAndClear();
+}
+
+function updateStats() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('level').textContent = level;
+  document.getElementById('lines').textContent = lines;
+}
+
+function drawCell(context, x, y, color) {
+  context.fillStyle = color;
+  context.fillRect(x * CELL, y * CELL, CELL, CELL);
+  context.fillStyle = 'rgba(0,0,0,.35)';
+  context.fillRect(x * CELL, y * CELL, CELL, 4); // тёмная «тень» сверху для объёма
+}
+
+function draw() {
+  ctx.clearRect(0, 0, boardCanvas.width, boardCanvas.height);
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (board[r][c]) drawCell(ctx, c, r, board[r][c]);
+    }
+  }
+  for (let r = 0; r < current.shape.length; r++) {
+    for (let c = 0; c < current.shape[0].length; c++) {
+      if (current.shape[r][c]) drawCell(ctx, current.x + c, current.y + r, current.color);
+    }
+  }
+  // Предpreview следующей фигуры
+  nctx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+  const s = SHAPES[next.type];
+  const ox = (nextCanvas.width - s[0].length * CELL) / 2;
+  const oy = (nextCanvas.height - s.length * CELL) / 2;
+  for (let r = 0; r < s.length; r++) {
+    for (let c = 0; c < s[0].length; c++) {
+      if (s[r][c]) {
+        nctx.fillStyle = COLORS[next.type];
+        nctx.fillRect(ox + c * CELL, oy + r * CELL, CELL, CELL);
+      }
+    }
+  }
+}
+
+function endGame() {
+  gameOver = true;
+  msg.textContent = 'Игра окончена! Счёт: ' + score;
+  overlay.style.display = 'flex';
+}
+
+function startGame() {
+  board = newBoard();
+  score = 0; lines = 0; level = 1;
+  dropInterval = 1000;
+  lastDrop = performance.now();
+  gameOver = false; paused = false;
+  overlay.style.display = 'none';
+  updateStats();
+  spawn();
+}
+
+function loop(t) {
+  if (!gameOver && !paused && t - lastDrop >= dropInterval) {
+    lastDrop = t;
+    if (collides(current.shape, current.x, current.y + 1)) lockAndClear();
+    else current.y++;
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'ArrowLeft')  { move(-1, 0); e.preventDefault(); }
+  if (e.code === 'ArrowRight') { move(1, 0);  e.preventDefault(); }
+  if (e.code === 'ArrowDown')  { softDrop();  e.preventDefault(); }
+  if (e.code === 'ArrowUp')    { rotate();    e.preventDefault(); }
+  if (e.code === 'Space')      { if (gameOver || !started) startGame(); else hardDrop(); e.preventDefault(); }
+  if (e.code === 'KeyP')       { paused = !paused; }
+});
+
+btn.addEventListener('click', startGame);
+
+// Запускаем цикл отрисовки сразу (поле пустое, ждём старта)
+board = newBoard();
+current = { shape: SHAPES[0], color: COLORS[0], x: 4, y: 0 };
+next = { type: randomType() };
+score = 0; lines = 0; level = 1; dropInterval = 1000;
+gameOver = false; paused = false;
+let started = false;
+requestAnimationFrame(loop);
+</script>
+
+</body>
+</html>
+```
+
+**Как играть:**
+- Стрелки ←/→ двигают фигуру, ↓ — мягное падение, ↑ — поворот
+- Пробел (Space) — мгновенный сбос вниз (и старт игры, если не начата)
+- P — пауза
+- Счёт растёт за очищенные линии, каждые 10 линий — новый уровень и ускорение
+- Предпросмотр следующей фигуры справа
+
+Фигуры случайны, колзии проверяются, линии очищаются, игра заканчивается, когда новая фигура не помещается. Всё в одном файле — просто откройте его в браузере.

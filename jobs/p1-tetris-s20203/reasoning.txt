@@ -1,0 +1,16 @@
+The user is requesting a Tetris game in HTML, CSS, and JS, consolidated into a single page. Let's write a complete, functional Tetris game with a canvas, score, level, next piece preview, keyboard controls, pause, game over, etc. Since the user is writing in Russian, we'll respond in Russian.
+
+Let's write clean code:
+
+- 10x20 board
+- 7 types of tetrominoes with colors
+- Rotation, wall kicks (simple ones)
+- Soft drop, hard drop
+- Hold piece (optional, nice bonus)
+- Next piece preview
+- Score, level, line count
+- Game over screen, restart
+
+Keyboard: arrow keys, space for hard drop, P for pause, H for hold.
+
+Let's write it carefully.

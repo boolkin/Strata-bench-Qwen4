@@ -1,0 +1,15 @@
+{
+  "profile": "p1",
+  "profile_title": "Профиль 1 — IQ4_XS",
+  "task": "mastermind",
+  "task_title": "Mastermind",
+  "seed": 10101,
+  "status": "pass",
+  "note": "",
+  "gen_tps": 104.9,
+  "gen_n": 4745,
+  "reasoning_n": 209,
+  "prompt_n": 593,
+  "wall_s": 45.8611,
+  "finish": "stop"
+}

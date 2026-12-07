@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, sans-serif;
+    background: linear-gradient(135deg, #1a1a2e, #16213e);
+    color: #eee;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 16px;
+  }
+  h1 { font-size: 1.4rem; letter-spacing: 2px; }
+  .stats { display: flex; gap: 24px; font-size: .95rem; opacity: .85; }
+  .board {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    width: min(90vw, 420px);
+  }
+  .card {
+    aspect-ratio: 3 / 4;
+    perspective: 600px;
+    cursor: pointer;
+  }
+  .card-inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transition: transform .4s;
+    transform-style: preserve-3d;
+  }
+  .card.flipped .card-inner { transform: rotateY(180deg); }
+  .face {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(1.6rem, 8vw, 2.6rem);
+    border-radius: 12px;
+    backface-visibility: hidden;
+    user-select: none;
+  }
+  .face.back {
+    background: linear-gradient(145deg, #4f5d95, #3a4a7a);
+    box-shadow: 0 3px 10px rgba(0,0,0,.35);
+  }
+  .face.back::after { content: "?"; color: rgba(255,255,255,.35); }
+  .face.front {
+    background: #f4f4f8;
+    transform: rotateY(180deg);
+  }
+  .card.matched .face.front {
+    background: #b8f0c0;
+    box-shadow: 0 0 12px rgba(120,255,150,.5);
+  }
+  button {
+    padding: 10px 24px;
+    border: none;
+    border-radius: 10px;
+    background: #4f5d95;
+    color: #fff;
+    font-size: 1rem;
+    cursor: pointer;
+  }
+  button:hover { background: #5f6fb0; }
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.7);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 14px;
+    font-size: 1.3rem;
+  }
+  .overlay.show { display: flex; }
+</style>
+</head>
+<body>
+
+<h1>🧠 МЕМORI</h1>
+<div class="stats">
+  <span>Ходы: <b id="moves">0</b></span>
+  <span>Время: <b id="time">0:00</b></span>
+</div>
+<div class="board" id="board"></div>
+<button onclick="init()">Заново</button>
+
+<div class="overlay" id="win">
+  <div>🎉 Победа!</div>
+  <div id="result"></div>
+  <button onclick="init()">Играть ещё</button>
+</div>
+
+<script>
+const SYMBOLS = ['🍎','🚀','🎸','⚽','🌵','🐱','⭐','🍩'];
+const board = document.getElementById('board');
+const movesEl = document.getElementById('moves');
+const timeEl = document.getElementById('time');
+const winEl = document.getElementById('win');
+
+let first, lock, moves, matched, timer, seconds, started;
+
+function init() {
+  clearInterval(timer);
+  started = false; seconds = 0; moves = 0; matched = 0;
+  first = null; lock = false;
+  movesEl.textContent = 0;
+  timeEl.textContent = '0:00';
+  winEl.classList.remove('show');
+  board.innerHTML = '';
+
+  const deck = [...SYMBOLS, ...SYMBOLS].sort(() => Math.random() - .5);
+  deck.forEach(sym => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML =
+      `<div class="card-inner">
+         <div class="face back"></div>
+         <div class="face front">${sym}</div>
+       </div>`;
+    card.onclick = () => flip(card, sym);
+    board.appendChild(card);
+  });
+}
+
+function flip(card, sym) {
+  if (lock || card.classList.contains('flipped')) return;
+
+  if (!started) {
+    started = true;
+    timer = setInterval(() => {
+      seconds++;
+      timeEl.textContent =
+        Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    }, 1000);
+  }
+
+  card.classList.add('flipped');
+
+  if (!first) { first = { card, sym }; return; }
+
+  moves++;
+  movesEl.textContent = moves;
+
+  if (first.sym === sym) {
+    first.card.classList.add('matched');
+    card.classList.add('matched');
+    first = null;
+    if (++matched === SYMBOLS.length) win();
+  } else {
+    lock = true;
+    setTimeout(() => {
+      first.card.classList.remove('flipped');
+      card.classList.remove('flipped');
+      first = null;
+      lock = false;
+    }, 800);
+  }
+}
+
+function win() {
+  clearInterval(timer);
+  setTimeout(() => {
+    document.getElementById('result').textContent =
+      `Ходы: ${moves} · Время: ${timeEl.textContent}`;
+    winEl.classList.add('show');
+  }, 500);
+}
+
+init();
+</script>
+</body>
+</html>

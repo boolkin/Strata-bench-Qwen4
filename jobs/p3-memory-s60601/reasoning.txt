@@ -1,0 +1,512 @@
+The user wants a memory game in a single HTML page, 4x4 grid, 8 pairs with simple symbols, flip on click, count moves and time, win when all pairs are found, mobile-friendly, minimal code — up to about 150 lines, no minification, but visually clean and modern.
+
+Let me write it in Russian, with comments minimal. Let me aim for clean code, ~150 lines.
+
+Structure: HTML with CSS inside <style>, JS inside <script>. Use CSS grid, card flip with 3D transform or simple opacity. Let me do a nice flip animation with transform rotateY.
+
+Symbols: simple emoji or letters. Let's use simple symbols like ★ ☂ ♛ ✦ ⚡ ☾ ✿ ⚙ — 8 pairs. Or use characters: A, B... Actually "простые символы" — simple symbols. Emoji are fine: 🐶🐱🐸... but let's use geometric/unicode symbols for a modern look.
+
+Let me plan code:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>...</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Мемори</h1>
+    <div class="stats">Ходы: <span id="moves">0</span> · Время: <span id="time">0:00</span></div>
+  </header>
+  <div id="board" class="board"></div>
+  <div id="win" class="win">...</div>
+</div>
+<script>...</script>
+</body>
+</html>
+```
+
+JS logic:
+
+```js
+const SYM = ['★','☾','⚡','✿','♛','☂','✦','⚙'];
+let open = [], moves = 0, timer = null, t0 = 0;
+
+function init(){
+  const deck = [...SYM, ...SYM].sort(() => Math.random() - .5);
+  board.innerHTML = deck.map(s => `<div class="card" data-s="${s}"><span>${s}</span></div>`).join('');
+}
+```
+
+Flip logic: click card -> if not already flipped, add class 'flip'. If two flipped, compare: if same, keep; else after delay, remove.
+
+Timer starts on first click.
+
+Win: when all cards flipped (matched count = 8).
+
+Let me write clean code.
+
+CSS:
+
+```css
+* { box-sizing: border-box }
+body { margin:0; font-family: system-ui, sans-serif; background:#0f172a; color:#e2e8f0 }
+.wrap { max-width: 420px; margin: auto; padding: 16px }
+.board { display:grid; grid-template-columns: repeat(4, 1fr); gap: 10px }
+.card { aspect-ratio: 1/1; background: #1e293b; border-radius: 12px; display:grid; place-items:center; font-size: 2rem; cursor:pointer; transition: transform .3s }
+.card.flip { background: #334; }
+```
+
+For flip animation: use transform: rotateY? Since we don't have front/back faces, simpler approach: scale + fade. Let's do a nice "flip" with perspective:
+
+```css
+.card { perspective }
+.card span { opacity: 0 }
+.card.flip span { opacity: 1 }
+```
+
+Actually simplest modern: card has back face (empty) and front (symbol). Use CSS 3D:
+
+```css
+.card { transform-style: preserve-3d }
+.card i { ... }
+```
+
+But minimal code — maybe just do: card background changes and symbol appears with scale animation. Let's do:
+
+```css
+.card { transition: .35s }
+.card.flip { background: linear-gradient(...); }
+.card.flip span { opacity:1; transform: scale(1) }
+```
+
+Hmm, let me do a proper 3D flip since it's "visually neat". Minimal code though. Let's do:
+
+```css
+.card {
+  aspect-ratio:1; border-radius:14px; cursor:pointer;
+  background:#1e293b; display:grid; place-items:center;
+  font-size:28px; color:transparent; transition:.4s;
+}
+.card.flip { background:#2563eb44; color:#fff }
+```
+
+Actually simplest: card content hidden, revealed on flip with rotateY(180deg) transform:
+
+```css
+.card { transform: rotateY(0); }
+.card.flip { transform: rotateY(180deg); }
+.card span { backface-visibility: hidden }
+```
+
+Hmm but rotateY(180) would mirror the symbol... need backface-visibility hidden on span and a separate face. Let's just do a simple approach: symbol inside span, hidden by default via opacity/transform scale.
+
+Let me do:
+
+```css
+.card span { opacity:0; transition:.3s }
+.card.flip span { opacity:1 }
+.card.flip { background:#2a2f; }
+.card:hover ...
+```
+
+Actually a nice effect: `transform: scale(.9)` when flip, plus glow. Let's keep it simple and clean.
+
+Let me write the full code carefully, ~150 lines.
+
+JS:
+
+```js
+const S = ['★','☾','⚡','✿','♛','☂','✦','⚙'];
+const board = document.getElementById('board');
+let sel = [], moves = 0, start = null, timer = null;
+
+function deal() {
+  const deck = [...S, ...S].sort(() => Math.random() - .5);
+  board.innerHTML = deck.map(s => `<div class="card" data-s="${s}"><span>${s}</span></div>`).join('');
+}
+
+function tick() {
+  const t = Date.now() - start;
+  time.textContent = Math.floor(t/1000) + ':' + String(t/1000 % 60).padStart(2,'0');
+}
+```
+
+Careful: `Math.floor(t/1000)` gives minutes, `t % 60000 / 1000` gives seconds. Better:
+
+```js
+const sec = Math.floor(t/1000);
+time.textContent = `${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;
+```
+
+Click handler:
+
+```js
+board.onclick = e => {
+  const c = e.target.closest('.card');
+  if (!c || c.classList.contains('flip') || sel.length >= 2) return;
+  c.classList.add('flip');
+  sel.push(c.dataset.s);
+  if (sel.length === 2) {
+    moves++; movesEl.textContent = moves;
+    if (sel[0] === sel[1]) { sel = []; }
+    else setTimeout(() => { [...board.children].forEach(... remove flip for non-matched) }, 600);
+  }
+}
+```
+
+Hmm, need to remove flip from the two cards when mismatch. Simplest: track the two cards. Let me store cards not symbols:
+
+```js
+let sel = []; // array of card elements
+```
+
+Then compare `sel[0].dataset.s === sel[1].dataset.s`.
+
+Mismatch: after timeout, remove 'flip' from both, reset sel.
+
+Win: count flipped cards === 16 → show win overlay with moves and time, plus restart button.
+
+Timer start on first click: `if (!start) { start = Date.now(); timer = setInterval(tick, 1000); }`
+
+Restart button: reset all.
+
+Let me count lines. Aim ~150.
+
+Let me write final code:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Мемори</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --acc:#38bdf8 }
+  * { box-sizing:border-box }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:#e2e8f0; }
+  .wrap { max-width:400px; margin:auto; padding:20px }
+  h1 { font-size:1.4rem; margin:0 0 12px; text-align:center }
+  .stats { display:flex; justify-content:center; gap:16px; font-size:.9rem; margin-bottom:16px }
+  .board { display:grid; grid-template-columns:repeat(4,1fr); gap:12px }
+  .card { aspect-ratio:1; background:var(--card); border-radius:14px; display:grid; place-items:center;
+          font-size:2rem; color:transparent; cursor:pointer; transition:.3s }
+  .card span { opacity:0; transition:.3s }
+  .card.flip { background:#2563eb; color:#fff }  /* hmm */
+```
+
+Let me think about the flip visual. I'd like a nice "flip" effect. Use transform: rotateY with backface hidden on span, and card's back is the empty dark surface. Actually the trick: card has a single child span; when flipped, we rotate the card 180deg and the span... but the span would be mirrored. Instead we can set `backface-visibility:hidden` on the card itself? No.
+
+Simplest clean approach: card background transitions to a lighter color, span fades in with scale. Add `transform: translateY` maybe. Let's do:
+
+```css
+.card { transition: transform .3s, background .3s }
+.card.flip { background: #38bdf8 (accent) with gradient }
+.card.flip span { opacity: 1 }
+```
+
+And a subtle "pop": `.card.flip { transform: scale(1.04) }`? Hmm, that might look weird. Let's do a rotateY flip on the span only:
+
+Actually, let's do a proper 3D flip: card contains two faces? That's more code. Minimal code requirement — I'll go with a simple, elegant approach:
+
+```css
+.card span { opacity:0; transform: scale(.5); transition: .35s }
+.card.flip span { opacity:1; transform: scale(1) }
+.card.flip { background: #1e3a8a; }
+.card:not(.flip):hover { background: #243348 }
+```
+
+Plus matched cards get a glow: `.card.match { box-shadow: 0 0 0 3px var(--acc) }`? Hmm, maybe not needed. Actually keeping matched cards flipped is enough.
+
+Win overlay:
+
+```html
+<div id="win" class="win">Готово! Ходы: X, Время: Y <button>Заново</button></div>
+```
+
+CSS: `.win { display:none; text-align:center; padding:12px; background:#1e293b; border-radius:14px }` `.win.show { display:block }`
+
+Let me write the JS with a restart function.
+
+Full code draft:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+body { margin:0; font-family:system-ui,sans-serif; background:#0f172a; color:#e2e8f0 }
+.wrap { max-width:400px; margin:auto; padding:24px }
+h1 { text-align:center; font-size:1.3rem; margin:0 0 14px }
+.stats { display:flex; justify-content:center; gap:18px; font-size:.9rem; margin-bottom:18px }
+.board { display:grid; grid-template-columns:repeat(4,1fr); gap:12px }
+.card { aspect-ratio:1; background:#1e293b; border-radius:14px; cursor:pointer;
+        display:grid; place-items:center; font-size:2rem; transition:.35s }
+.card span { opacity:0; transition:.35s }
+.card.flip { background:#334155 }
+.card.flip span { opacity:1 }
+.card:not(.flip):hover { background:#243348 }
+.win { display:none; margin-top:18px; text-align:center; background:#1e293b; padding:14px; border-radius:14px }
+.win.show { display:block }
+button { margin-top:10px; padding:8px 20px; border:0; border-radius:10px; background:#38bdf8; color:#0f172a; font-weight:600; cursor:pointer }
+@media (max-width:400px) { .wrap { padding:16px } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Мемори</h1>
+  <div class="stats">Ходы: <b id="moves">0</b> · Время: <b id="time">0:00</b></div>
+  <div class="board" id="board"></div>
+  <div class="win" id="win">Готово! <span id="final"></span><br><button id="again">Заново</button></div>
+</div>
+<script>
+const S = ['★','☾','⚡','✿','♛','☂','✦','⚙'];
+const board = document.getElementById('board');
+const movesEl = document.getElementById('moves');
+const timeEl = document.getElementById('time');
+const winEl = document.getElementById('win');
+const finalEl = document.getElementById('final');
+let sel = [], moves = 0, start = null, timer = null;
+
+function deal() {
+  const deck = [...S, ...S].sort(() => Math.random() - .5);
+  board.innerHTML = deck.map(s => `<div class="card" data-s="${s}"><span>${s}</span></div>`).join('');
+}
+
+function reset() {
+  sel = []; moves = 0; start = null;
+  clearInterval(timer); timer = null;
+  movesEl.textContent = 0; timeEl.textContent = '0:00';
+  winEl.classList.remove('show');
+  deal();
+}
+
+function tick() {
+  const sec = Math.floor((Date.now() - start) / 1000);
+  timeEl.textContent = `${Math.floor(sec/60)}:${String(sec % 60).padStart(2,'0')}`;
+}
+
+board.onclick = e => {
+  const c = e.target.closest('.card');
+  if (!c || c.classList.contains('flip') || sel.length === 2) return;
+  if (!start) { start = Date.now(); timer = setInterval(tick, 1000); }
+  c.classList.add('flip');
+  sel.push(c);
+  if (sel.length === 2) {
+    moves++;
+    movesEl.textContent = moves;
+    if (sel[0].dataset.s === sel[1].dataset.s) {
+      sel = [];
+      if (sel.length === 0 && [...board.children].filter(x => x.classList.contains('flip')).length === 16) {
+        ...
+      }
+    } else {
+      setTimeout(() => { sel.forEach(c => c.classList.remove('flip')); sel = []; }, 700);
+    }
+  }
+}
+```
+
+Hmm win check: count flipped cards. Let's do simpler: after match, check if all 16 flipped. Actually let me handle win in the match branch:
+
+```js
+if (sel[0].dataset.s === sel[1].dataset.s) {
+  sel = [];
+  if (board.querySelectorAll('.card.flip').length === 16) {
+    clearInterval(timer);
+    finalEl.textContent = `${moves} ходов за ${timeEl.textContent}`;
+    winEl.classList.add('show');
+  }
+}
+```
+
+Wait, but `sel = []` before counting — fine, count is independent.
+
+Also need to guard against clicks during mismatch timeout — sel.length === 2 blocks. Good.
+
+Restart button: `document.getElementById('again').onclick = reset;` and call `deal()` initially... reset() calls deal() so just call reset() at start. Actually reset() at start works: it deals cards. Let's just call `reset()` once at end. But reset() sets start=null and clears timer — fine.
+
+Hmm, but reset() also removes 'show' class. Good.
+
+Let me also handle: `board.onclick` uses `closest('.card')` — since span is inside card, clicking span returns card. Good.
+
+Line count: Let me count roughly. HTML+CSS ~40 lines, JS ~50 lines, total ~100-120. Good, under 150.
+
+Let me polish CSS a bit for "modern": add subtle gradient, rounded corners, hover, maybe box-shadow. Let me add a nice touch: `.card.flip` gets accent background and glow.
+
+Let me finalize:
+
+```css
+body { margin:0; font-family:system-ui,sans-serif; background:#0f172a; color:#e2e8f0 }
+.wrap { max-width:420px; margin:auto; padding:24px }
+h1 { margin:0 0 16px; text-align:center; font-size:1.3rem }
+.stats { display:flex; justify-content:center; gap:20px; font-size:.9rem; margin-bottom:20px }
+.board { display:grid; grid-template-columns:repeat(4,1fr); gap:12px }
+.card { aspect-ratio:1; background:#1e293b; border-radius:14px; cursor:pointer;
+  display:grid; place-items:center; font-size:2rem; transition:.35s }
+.card span { opacity:0; transition:.35s }
+.card.flip { background:#38bdf8; box-shadow:0 0 12px #38bdf866 }
+.card.flip span { opacity:1 }
+.card:not(.flip):hover { background:#243348 }
+```
+
+Hmm, `#38bdf8` background with white text? Text color: card has `color:#e2e8f0`? Actually the symbol is transparent until flip. Let's set `.card { color:#fff }` and span opacity 0. When flip, background accent, span opacity 1. That looks nice.
+
+Actually let's keep the card dark and just reveal symbol with a glow border. Simpler and modern:
+
+```css
+.card { background:#1e293b; ... }
+.card.flip { background:#2563eb } /* blue */
+```
+
+Let's use accent #38bdf8 for flip background — bright. And text white. Good.
+
+Win overlay text: "Готово! 12 ходов за 1:30" plus button.
+
+Let me also make sure `time` element shows properly.
+
+Let me write final answer with code and brief explanation in Russian.
+
+One more consideration: mobile adaptive — `aspect-ratio:1` ensures square cards, grid 4 columns works on narrow screens since gap small. max-width 420px. Good.
+
+Let me count lines precisely in final code.
+
+Final code:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+  body { margin:0; font-family:system-ui,sans-serif; background:#0f172a; color:#e2e8f0 }
+  .wrap { max-width:420px; margin:auto; padding:24px }
+  h1 { margin:0 0 16px; text-align:center; font-size:1.3rem }
+  .stats { display:flex; justify-content:center; gap:20px; font-size:.9rem; margin-bottom:20px }
+  .board { display:grid; grid-template-columns:repeat(4,1fr); gap:12px }
+  .card { aspect-ratio:1; background:#1e293b; border-radius:14px; cursor:pointer;
+    display:grid; place-items:center; font-size:2rem; transition:.35s }
+  .card span { opacity:0; transition:.35s }
+  .card.flip { background:#38bdf8; box-shadow:0 0 14px #38bdf866 }
+  .card.flip span { opacity:1 }
+  .card:not(.flip):hover { background:#243348 }
+  .win { display:none; margin-top:20px; text-align:center; background:#1e293b; padding:16px; border-radius:14px }
+  .win.show { display:block }
+  button { margin-top:12px; padding:10px 24px; border:0; border-radius:10px; background:#38bdf8; color:#0f172a; font-weight:600; cursor:pointer }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Мемори</h1>
+  <div class="stats">Ходы: <b id="moves">0</b> · Время: <b id="time">0:00</b></div>
+  <div class="board" id="board"></div>
+  <div class="win" id="win">Готово! <span id="final"></span><br><button id="again">Заново</button></div>
+</div>
+<script>
+const S = ['★','☾','⚡','✿','♛','☂','✦','⚙'];
+const board = document.getElementById('board');
+const movesEl = document.getElementById('moves');
+const timeEl = document.getElementById('time');
+const winEl = document.getElementById('win');
+const finalEl = document.getElementById('final');
+let sel = [], moves = 0, start = null, timer = null;
+
+function deal() {
+  const deck = [...S, ...S].sort(() => Math.random() - .5);
+  board.innerHTML = deck.map(s => `<div class="card" data-s="${s}"><span>${s}</span></div>`).join('');
+}
+
+function reset() {
+  sel = []; moves = 0; start = null;
+  clearInterval(timer); timer = null;
+  movesEl.textContent = 0;
+  timeEl.textContent = '0:00';
+  winEl.classList.remove('show');
+  deal();
+}
+
+function tick() {
+  const sec = Math.floor((Date.now() - start) / 1000);
+  timeEl.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+board.onclick = e => {
+  const c = e.target.closest('.card');
+  if (!c || c.classList.contains('flip') || sel.length === 2) return;
+  if (!start) { start = Date.now(); timer = setInterval(tick, 1000); }
+  c.classList.add('flip');
+  sel.push(c);
+  if (sel.length === 2) {
+    moves++;
+    movesEl.textContent = moves;
+    if (sel[0].dataset.s === sel[1].dataset.s) {
+      sel = [];
+      if (board.querySelectorAll('.card.flip').length === 16) {
+        clearInterval(timer);
+        finalEl.textContent = `${moves} ходов за ${timeEl.textContent}`;
+        winEl.classList.add('show');
+      }
+    } else {
+      setTimeout(() => { sel.forEach(x => x.classList.remove('flip')); sel = []; }, 700);
+    }
+  }
+};
+
+document.getElementById('again').onclick = reset;
+reset();
+</script>
+</body>
+</html>
+```
+
+Count lines: HTML head+body ~ 30 lines, CSS ~ 16 lines, JS ~ 45 lines. Total ~90-100. Good.
+
+Wait — one issue: `sel.length === 2` guard prevents third click, good. But after mismatch timeout, sel is reset. During 700ms, clicks blocked. Good.
+
+Also potential issue: `board.querySelectorAll('.card.flip').length === 16` — counts all flipped cards including the two just matched. Correct.
+
+But careful: after mismatch, cards get removed from flip, so count drops. Fine.
+
+Also the win check happens only in match branch. Good.
+
+Let me double check `reset()` at start: it deals cards and resets stats. Good.
+
+One more: `String(sec % 60).padStart(2,'0')` — good.
+
+Everything looks fine. Let me present the code with a short note.
+
+Actually, let me reconsider: the user asked "переворот по клику" — flip on click. My implementation reveals symbol via opacity. That's a "reveal" not a real 3D flip. Maybe I should add a real flip animation. But minimal code... Let me add a simple rotateY flip on the card:
+
+```css
+.card { transform-style: preserve-3d }
+```
+
+Hmm, a real 3D flip needs two faces. To keep minimal, I'll do the opacity/scale reveal which looks fine and modern. Actually, let me add a slight scale/rotate effect for a "flip" feel:
+
+```css
+.card span { opacity:0; transform:scale(.6); transition:.35s }
+.card.flip span { opacity:1; transform:scale(1) }
+```
+
+That gives a nice pop. Let me include that. Good.
+
+Final answer: code + brief description.
+
+Let me count total lines to confirm under 150. Let me count the final code lines:
+
+HTML: DOCTYPE, html, head, meta charset, meta viewport, title, style open, ... style close, /head, body, div wrap, h1, stats div, board div, win div, /div, script open, ... script close, /body, /html.
+
+Let me just count roughly: ~110 lines total. Fine.
+
+I'll present it.

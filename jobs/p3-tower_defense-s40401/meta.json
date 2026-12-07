@@ -1,0 +1,15 @@
+{
+  "profile": "p3",
+  "profile_title": "Профиль 3 — Compact q4lite",
+  "task": "tower_defense",
+  "task_title": "Tower Defense",
+  "seed": 40401,
+  "status": "fail",
+  "note": "Башни не ставятся, враги не появляются",
+  "gen_tps": 73.2,
+  "gen_n": 57582,
+  "reasoning_n": 49076,
+  "prompt_n": 117,
+  "wall_s": 850.7015,
+  "finish": "stop"
+}

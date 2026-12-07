@@ -1,0 +1,1348 @@
+The user wants a Breakout game in a single HTML page using HTML, CSS, and JS. Requirements:
+- Platform (paddle)
+- Ball
+- Bricks
+- 3 lives
+- Score
+- Win after all bricks are destroyed
+- Controls: arrow keys, mouse, and touch (finger) on mobile
+
+Write in Russian (the user wrote in Russian). Let's create a complete single-file HTML game.
+
+Features:
+- Canvas-based game
+- Paddle controlled by arrow keys (left/right), mouse movement, and touch drag
+- Ball bounces off paddle, walls, and bricks
+- Bricks in a grid, each destroyed brick = score
+- 3 lives, lose a life when ball falls below paddle
+- Win when all bricks are destroyed
+- Game over when lives reach 0
+- Restart button
+
+Let's write clean code with comments in Russian.
+
+Design:
+- Canvas size: e.g. 400x600, but responsive for mobile. Let's make it adapt to screen size.
+- Bricks: rows × columns, e.g. 8 rows × 8 columns.
+- Ball speed increases slightly.
+- Score: points per brick (e.g. 10).
+- Lives displayed.
+- Win/lose overlay screens.
+
+Controls:
+- Arrow keys: left/right moves paddle.
+- Mouse: paddle follows mouse x-coordinate.
+- Touch: paddle follows touch x-coordinate.
+
+Should I also add start functionality? Press a key or click to start. Let's make the ball start when the game begins.
+
+Let's write the code:
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Арканоид</title>
+<style>...</style>
+</head>
+<body>
+...
+</body>
+</html>
+```
+
+Game loop using requestAnimationFrame.
+
+Collision with paddle: ball bounces, angle depends on where it hit the paddle.
+
+Collision with bricks: remove brick, add score.
+
+Careful implementation:
+
+Canvas dimensions: width = min(window width, some max), height proportional.
+
+Brick grid: cols = 7, rows = 5, brick width = canvasWidth/cols with padding.
+
+Ball: radius ~8, speed ~4-5 px/frame, direction random-ish upward.
+
+Paddle: width ~ canvasWidth/5, height ~12, positioned at bottom.
+
+Lives: 3. When ball hits bottom (y > canvasHeight), lose a life, reset ball above paddle.
+
+Score: +10 per brick. Could also add bonus.
+
+Win: bricks.length === 0 → show "Победа!".
+
+Game over: lives === 0 → "Игра окончена".
+
+Controls:
+- keydown ArrowLeft/ArrowRight: paddle moves by 20px per key press? Or continuous movement while key is held. Better approach: track pressed keys and move paddle each frame.
+- mousemove: paddle x = mouse x.
+- touchmove: paddle x = touch x. preventDefault to avoid scrolling.
+
+Also for mobile, touch on canvas.
+
+UI: header with score and lives, canvas, message overlay.
+
+Restart: click overlay or press key to restart.
+
+Let's write the code carefully.
+
+```js
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// sizing
+function resize() {
+  const w = Math.min(window.innerWidth - 20, 480);
+  const h = Math.min(window.innerHeight - 120, 640);
+  canvas.width = w;
+  canvas.height = h;
+}
+```
+
+Actually let's keep it simple: fixed logical size but scale? Simpler: canvas width = min(window.innerWidth, 400), height = 600 or proportional. Hmm, on mobile height might be limited. Let's compute.
+
+Game state object:
+
+```js
+const state = {
+  paddle: { x, width, height },
+  ball: { x, y, dx, dy, r },
+  bricks: array of {x, y, w, h, alive},
+  score, lives, status: 'play' | 'win' | 'lose' | 'ready'
+};
+```
+
+Ball physics: dx, dy velocity components. Bounce off walls: if ball hits left/right wall, reverse dx. Top wall: reverse dy.
+
+Paddle collision: when ball bottom reaches paddle top, and ball x is within paddle range, reverse dy and set dx based on hit position: dx = (ballX - paddleCenter) * factor, clamped.
+
+Brick collision: check each brick's rect against ball circle. Simple approach: check ball position against brick bounds, determine which side hit. For simplicity, just remove the brick and reverse dy (or dx depending on hit). Let's do a reasonably accurate collision: compare ball position against brick rect, determine which side hit.
+
+Simpler approach: for each alive brick, if ball overlaps the rect, remove brick, score += 10, and reverse ball direction based on collision axis: if ball hit from below (ball.y + r > brick.y + brick.h and ball.y < brick.y) reverse dy, etc. Let's implement a generic collision:
+
+```js
+function collideBricks() {
+  for (const b of bricks) {
+    if (!b.alive) continue;
+    // check overlap
+    if (ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w &&
+        ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h) {
+      b.alive = false;
+      score += 10;
+      // determine bounce direction
+      // vertical hit if ball center is above/below brick, horizontal otherwise
+      if (ball.y < b.y || ball.y > b.y + b.h) {
+        ball.dy *= -1; // hit top or bottom
+      } else {
+        ball.dx *= -1; // hit side
+      }
+      break; // handle one collision per frame to avoid weird behavior
+    }
+  }
+}
+```
+
+Hmm, this heuristic: if ball.y is outside brick's vertical range, vertical collision. Actually more robust: compute overlap depth. But keep simple.
+
+Also limit ball speed so it doesn't pass through bricks. Speed ~5px/frame is fine.
+
+Paddle movement:
+
+- Keyboard: track keys with keydown/keyup; move paddle by speed each frame.
+- Mouse/touch: set paddle.x directly to pointer x (clamp to canvas width).
+
+Mixing: when using mouse, paddle position is set directly. Keyboard moves relatively. Both work.
+
+Ball start: on game start, ball at paddle position, dy negative (upward). dx small random.
+
+Lives display: hearts or numbers. Use text "Жизни: 3" and "Счёт: 0".
+
+Overlay message: div overlay showing "Победа!" or "Игра окончена" with restart instructions.
+
+Restart function resets everything.
+
+Also add "Нажми/нажми ключ для старта"? Auto-start on load.
+
+Let's write full code with comments in Russian.
+
+Paddle drawing: rounded rect. Ball: circle. Bricks: colored rects, maybe with gradient colors per row.
+
+Mobile touch: touchmove event on canvas, preventDefault. Also touchstart.
+
+Also handle devicePixelRatio? Not necessary; keep simple.
+
+Let's write the final code.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Арканоид</title>
+  <style>
+    body { margin:0; background:#111; color:#eee; font-family: sans-serif; display:flex; flex-direction:column; align-items:center; }
+    .hud { ... }
+    canvas { ... }
+    .overlay { position:absolute; ... }
+  </style>
+</head>
+<body>
+  <div class="hud">Счёт: <span id="score">0</span> | Жизни: <span id="lives">3</span></div>
+  <div class="wrap">
+    <canvas id="game"></canvas>
+    <div id="overlay" class="overlay"></div>
+  </div>
+  <p class="hint">Стрелки ← →, мышь или палец — управление платформой</p>
+  <script>...</script>
+</body>
+</html>
+```
+
+Overlay: absolutely positioned over canvas, hidden by default, shown on win/lose with message and "Нажми для новой игры" — click or key to restart.
+
+Let me write JS:
+
+```js
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const overlay = document.getElementById('overlay');
+
+// constants
+const BRICK_COLS = 8;
+const BRICK_ROWS = 5;
+const PADDLE_W = 90; // relative to canvas width? compute from canvas width
+const BALL_R = 8;
+const BALL_SPEED = 4;
+const PADDLE_SPEED = 12; // keyboard movement per frame? Actually per key press... let's do per frame while key held.
+
+let W, H;
+
+function setupCanvas() {
+  W = Math.min(window.innerWidth * 0.9, 420);
+  H = Math.min(window.innerHeight * 0.7, 600);
+  canvas.width = W;
+  canvas.height = H;
+}
+```
+
+Hmm, on mobile innerHeight might be small. Let's just use W = min(innerWidth-20, 400), H = min(innerHeight-100, 550). Fine.
+
+Game state:
+
+```js
+let score = 0;
+let lives = 3;
+let status = 'playing'; // 'win', 'lose'
+let bricks = [];
+let paddle = { x: W/2 - PADDLE_W/2, y: H - 20, w: PADDLE_W, h: 12 };
+let ball = { x: W/2, y: H - 40, dx: 2, dy: -4, r: BALL_R };
+```
+
+Wait, ball should start moving upward immediately. dy = -speed. dx = small random ±.
+
+Brick generation:
+
+```js
+function makeBricks() {
+  bricks = [];
+  const bw = (W - 20) / BRICK_COLS; // padding on sides
+  const bh = 20;
+  const gap = 4;
+  for (let r = 0; r < BRICK_ROWS; r++) {
+    for (let c = 0; c < BRICK_COLS; c++) {
+      bricks.push({
+        x: 10 + c * bw, // hmm need gap
+        ...
+      });
+    }
+  }
+}
+```
+
+Let's compute: total width W, padding 10 each side. Available width = W - 20. Each brick width = available/cols minus gap. Simpler: bw = (W-20)/BRICK_COLS, and draw rect with gap of a few px: rect width bw-2.
+
+Bricks start at top: y = 20 + r*(bh+gap).
+
+Colors per row: use hue based on row.
+
+Ball physics update:
+
+```js
+function step() {
+  if (status !== 'playing') return;
+  ball.x += ball.dx;
+  ball.y += ball.dy;
+
+  // walls
+  if (ball.x - ball.r < 0) { ball.x = ball.r; ball.dx = -ball.dx; }
+  if (ball.x + ball.r > W) { ball.x = W - ball.r; ball.dx = -ball.dx; }
+  if (ball.y - ball.r < 0) { ball.y = ball.r; ball.dy = -ball.dy; }
+
+  // paddle collision
+  if (ball.y + ball.r >= paddle.y && ball.x >= paddle.x && ball.x <= paddle.x + paddle.w && ball.dy > 0) {
+    ball.y = paddle.y - ball.r;
+    // angle based on hit position
+    const hitPoint = ball.x - (paddle.x + paddle.w/2); // -half..+half
+    ball.dx = hitPoint / (paddle.w/2) * BALL_SPEED; // hmm, scale
+    ball.dy = -BALL_SPEED;
+  }
+
+  // bricks
+  collideBricks();
+
+  // bottom => lose life
+  if (ball.y + ball.r > H) {
+    lives--;
+    updateHud();
+    if (lives <= 0) { status = 'lose'; showOverlay('Игра окончена!'); }
+    else { resetBall(); }
+  }
+
+  // win check
+  if (bricks.every(b => !b.alive)) { status = 'win'; showOverlay('Победа! 🎉'); }
+}
+```
+
+Ball speed: let's keep magnitude constant: dx and dy each magnitude ~ speed components. Total speed sqrt(dx²+dy²). To keep constant, normalize. Simpler: keep dx = ±speed component, dy = ±speed. When paddle hit, dx is set proportional to hit offset, dy = -speed. That changes total speed but that's fine for casual game. Or normalize:
+
+```js
+function normalize() {
+  const mag = Math.hypot(ball.dx, ball.dy);
+  ball.dx = ball.dx / mag * SPEED;
+  ball.dy = ball.dy / mag * SPEED;
+}
+```
+
+Let's do that to keep speed constant. SPEED = 4.
+
+Initial: dx = random ±(SPEED * 0.4)? Actually let's set dx = SPEED * 0.3, dy = -SPEED * 0.7? Hmm. Simpler: dx = SPEED/Math.sqrt(2), dy = -SPEED/Math.sqrt(2) (45°). Or random direction. Let's do: dx = SPEED * (Math.random() < 0.5 ? 0.5 : -0.5)... Let's just set dx = SPEED/√2 * sign, dy = -SPEED/√2. Fine.
+
+Brick collision heuristic:
+
+```js
+function collideBricks() {
+  for (let i = 0; i < bricks.length; i++) {
+    const b = bricks[i];
+    if (!b.alive) continue;
+    // overlap check with ball circle bounds
+    const hitX = ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w;
+    const hitY = ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h;
+    if (hitX && hitY) {
+      b.alive = false;
+      score += 10;
+      // determine axis: if ball center is outside brick vertical span → vertical bounce
+      if (ball.y + ball.r <= b.y || ball.y - ball.r >= b.y + b.h) {
+        ball.dy = -ball.dy;
+      } else {
+        ball.dx = -ball.dx;
+      }
+      updateHud();
+      return; // one collision per frame
+    }
+  }
+}
+```
+
+Hmm the condition: vertical collision when ball top/bottom is outside brick's vertical range? Actually if ball.y is within brick's vertical range and ball.x overlaps horizontally, then it's a side hit → reverse dx. If ball.y is above brick top or below brick bottom, then vertical hit → reverse dy. Let me think: ball center y. If ball.y < b.y (ball above brick) or ball.y > b.y + b.h (ball below), then vertical collision. Otherwise horizontal. That's a decent heuristic.
+
+Actually wait, the condition I wrote: `ball.y + ball.r <= b.y` means ball bottom is above brick top → vertical hit from below? No... ball bottom above brick top means ball is entirely above brick → hit brick's top → vertical. `ball.y - ball.r >= b.y + b.h` means ball top is below brick bottom → hit brick's bottom → vertical. Otherwise horizontal. OK.
+
+But this can cause repeated collisions with adjacent bricks. Since we return after one collision per frame, and ball moves each frame, it should be fine.
+
+Paddle collision details: ball must be descending (dy > 0) and ball bottom >= paddle.y. Also ball x within paddle range. Set ball.y = paddle.y - ball.r. Compute offset: hit = ball.x - paddleCenter. dx = hit * (SPEED / (paddle.w/2)) * something. Clamp dx magnitude. Then normalize.
+
+Keyboard movement: track keys:
+
+```js
+const keys = { left: false, right: false };
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') keys.left = true;
+  if (e.key === 'ArrowRight') keys.right = true;
+  if (status !== 'playing') restart(); // any key restarts on win/lose? maybe Space/Enter. Let's do: on win/lose, any key restarts.
+});
+document.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft') keys.left = false;
+  if (e.key === 'ArrowRight') keys.right = false;
+});
+```
+
+In step: if keys.left, paddle.x -= PADDLE_KEY_SPEED; if keys.right, +=. Clamp within [0, W - paddle.w].
+
+PADDLE_KEY_SPEED = 6 px/frame? That's fast. Maybe 5. Fine.
+
+Mouse:
+
+```js
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  paddle.x = clamp(x - paddle.w/2, 0, W - paddle.w);
+});
+```
+
+Touch:
+
+```js
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const x = e.touches[0].clientX - rect.left;
+  paddle.x = clamp(x - paddle.w/2, 0, W - paddle.w);
+}, { passive: false });
+```
+
+Also touchstart for restart on win/lose? Overlay click restarts. Let's add click/touchstart on overlay to restart.
+
+Overlay:
+
+```js
+function showOverlay(text) {
+  overlay.textContent = text + ' — нажми или коснись, чтобы начать заново';
+  overlay.classList.add('show');
+}
+```
+
+Overlay pointer events: click and touchstart → restart().
+
+Restart resets score, lives, bricks, ball, status='playing', hides overlay.
+
+HUD update: scoreEl.textContent = score; livesEl.textContent = lives.
+
+Drawing:
+
+```js
+function draw() {
+  ctx.clearRect(0,0,W,H);
+  // background
+  ctx.fillStyle = '#1a1a2e'? Actually canvas background: fill with dark color.
+  // bricks
+  for (const b of bricks) {
+    if (b.alive) {
+      ctx.fillStyle = colorForRow(b.row);
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+    }
+  }
+  // paddle
+  ctx.fillStyle = '#4fc3f7';
+  roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 6); fill.
+  // ball
+  ctx.beginPath(); arc(ball.x, ball.y, ball.r); fill '#fff'.
+}
+```
+
+Brick color: assign row index and color array: ['#e74c3c','#f1c40f','#2ecc71','#3494de','#9b59b6'] etc. Or gradient. Let's store row in brick object.
+
+Loop:
+
+```js
+function loop() {
+  step();
+  draw();
+  requestAnimationFrame(loop);
+}
+```
+
+Resize handling: on window resize, re-setup canvas and maybe reposition paddle/ball. Bricks might need re-layout too. Let's handle: on resize, recompute W/H, rebuild bricks? That would reset game. Simpler: just re-setup canvas dimensions and clamp positions. Bricks layout depends on W. Hmm. Let's rebuild bricks on resize but keep score/lives? That's odd. Let's just do: on resize, re-setup canvas, rebuild bricks (reset game). Actually simpler: don't rebuild; just clamp paddle/ball within new bounds. Bricks might overflow. Let's just rebuild bricks and reset game state on resize — acceptable. Or avoid resize complexity: fixed canvas size computed once at load. On mobile, orientation change... Let's handle resize by resetting game (score=0, lives=3, rebuild). Fine.
+
+Actually, to keep it simpler and robust: compute size once, and on resize reset everything. Let's do that.
+
+Let me also add a "ready" state? Ball starts immediately moving. Fine.
+
+Let me write the final code carefully.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Арканоид</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #12121a;
+    color: #e8e8f0;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    touch-action: manipulation; /* prevent double-tap zoom etc */
+  }
+  .hud {
+    display: flex;
+    gap: 24px;
+    padding: 10px 20px;
+    font-size: 18px;
+    font-weight: bold;
+  }
+  .hud span { color: #ffd54f; }
+  .wrap {
+    position: relative;
+  }
+  canvas {
+    display: block;
+    background: #1e2233;
+    border: 2px solid #3a3f55;
+    border-radius: 8px;
+    touch-action: none; /* important for touch control */
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,.6);
+    color: #fff;
+    font-size: 24px;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .3s;
+  }
+  .overlay.show {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .hint {
+    margin: 8px 16px;
+    font-size: 14px;
+    color: #9aa;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<div class="hud">
+  Счёт: <span id="score">0</span>
+  Жизни: <span id="lives">3</span>
+</div>
+
+<div class="wrap">
+  <canvas id="game"></canvas>
+  <div id="overlay" class="overlay"></div>
+</div>
+
+<p class="hint">Управление: стрелки ←/→, мышь или палец на экране</p>
+
+<script>
+// ===== Настройки =====
+const COLS = 8, ROWS = 5;
+const SPEED = 4;          // скорость мяча
+const BALL_R = 8;         // радиус мяча
+const PADDLE_H = 12;
+const KEY_SPEED = 5;      // скорость платформы при клавишах
+const BRICK_POINTS = 10;
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const overlay = document.getElementById('overlay');
+
+let W = 0, H = 0;
+let score = 0, lives = 3, status = 'playing';
+let bricks = [];
+let paddle = { x: 0, y: 0, w: 0, h: PADDLE_H };
+let ball = { x: 0, y: 0, dx: 0, dy: 0, r: BALL_R };
+const keys = { left: false, right: false };
+const ROW_COLORS = ['#e74c3c', '#f39c12', '#f1c40f', '#2ecc71', '#3494de'];
+
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+function setupSize() {
+  W = Math.min(window.innerWidth - 20, 400);
+  H = Math.min(window.innerHeight - 120, 560);
+  canvas.width = W;
+  canvas.height = H;
+}
+
+function resetGame() {
+  score = 0;
+  lives = 3;
+  status = 'playing';
+  paddle.w = Math.round(W / 5);
+  paddle.x = (W - paddle.w) / 2;
+  paddle.y = H - 24;
+  // bricks
+  bricks = [];
+  const bw = (W - 16) / COLS;
+  const bh = Math.round((H * 0.35) / ROWS); // hmm brick height
+  ...
+}
+```
+
+Let me compute brick layout: brick area starts at top y=10, each brick height ~22, gap 4. Total rows height = ROWS*(bh+gap). Let's set bh = 20, gap = 4. bw = (W - 16)/COLS minus gap 2: draw width bw - 2? Let's do: cell width = (W-16)/COLS; brick drawn width = cellW - 4 (gap), height 20.
+
+Actually simpler:
+
+```js
+const pad = 8;
+const cellW = (W - pad*2) / COLS;
+const cellH = 24;
+for r,c:
+  x = pad + c*cellW;
+  y = 10 + r*cellH;
+  brick = { x, y, w: cellW - 4, h: cellH - 4, row: r, alive: true };
+```
+
+Bricks occupy from y=10 to 10 + ROWS*cellH = 10+5*24=130. Ball starts below that. Fine.
+
+Ball reset:
+
+```js
+function resetBall() {
+  ball.x = paddle.x + paddle.w/2;
+  ball.y = paddle.y - BALL_R - 4;
+  const sign = Math.random() < 0.5 ? 1 : -1;
+  ball.dx = sign * SPEED / Math.SQRT2; // hmm
+  ball.dy = -SPEED / Math.SQRT2;
+}
+```
+
+Actually SPEED/√2 ≈ 2.83 each, total speed = 4. Good. Or just dx = SPEED*0.5, dy=-SPEED*0.5? Total = SPEED*√2 ≈ 5.66. Let's keep normalized to SPEED. Use SPEED/√2 components.
+
+Hmm, but when paddle hit sets dx proportional, normalize brings total back to SPEED. Good.
+
+Paddle hit:
+
+```js
+if (ball.dy > 0 && ball.y + ball.r >= paddle.y &&
+    ball.x - ball.r <= paddle.x + paddle.w && ball.x + ball.r >= paddle.x) {
+```
+
+Wait, we want ball to be within paddle horizontal span. Use ball.x within [paddle.x, paddle.x+paddle.w]? Ball center within paddle range is fine. Let's use ball.x >= paddle.x && ball.x <= paddle.x + paddle.w.
+
+```js
+    ball.y = paddle.y - ball.r;
+    const offset = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2); // -1..1
+    ball.dx = offset * SPEED;
+    ball.dy = -SPEED;
+    normalize();
+```
+
+normalize:
+
+```js
+function normalize() {
+  const m = Math.hypot(ball.dx, ball.dy);
+  ball.dx = ball.dx / m * SPEED;
+  ball.dy = ball.dy / m * SPEED;
+}
+```
+
+Hmm but if offset=0, dx=0, dy=-SPEED, normalize gives dx=0, dy=-SPEED (pure vertical). That's fine, ball goes straight up. But then it never comes down with angle... Actually straight up is fine; it'll hit bricks and bounce. OK.
+
+But to avoid pure vertical boring, maybe add small random. Let's leave; it's fine.
+
+Wall bounce:
+
+```js
+if (ball.x < ball.r) { ball.x = ball.r; ball.dx = -ball.dx; }
+if (ball.x > W - ball.r) { ball.x = W - ball.r; ball.dx = -ball.dx; }
+if (ball.y < ball.r) { ball.y = ball.r; ball.dy = -ball.dy; }
+```
+
+Brick collision as above.
+
+Bottom:
+
+```js
+if (ball.y > H + ball.r) { // ball passed bottom
+  lives--;
+  updateHud();
+  if (lives === 0) {
+    status = 'lose';
+    showOverlay('Игра окончена! Счёт: ' + score);
+  } else {
+    resetBall();
+  }
+}
+```
+
+Actually ball.y + ball.r > H means lost. Use ball.y > H (center below bottom)? Let's use ball.y - ball.r > H? Hmm. Standard: when ball bottom passes paddle line / canvas bottom. Let's use ball.y > H + ball.r? That's too far. Let's use ball.y + ball.r > H → lost. Actually paddle.y = H - 24, ball can be caught by paddle before reaching bottom. If ball.y + ball.r > H and not caught... but paddle collision checks ball.y + ball.r >= paddle.y which is H-24, so ball would be caught at H-24 before reaching H. So bottom condition ball.y > H means truly lost. Let's use ball.y > H. Hmm but ball center at H means ball bottom at H+8, already past. Fine, it's lost. Let's use ball.y > H + ball.r? No. Let's just: if (ball.y > H) lose. Actually paddle catches at paddle.y - ball.r = H-32. So ball never reaches H unless missed. If missed, ball.y keeps increasing past H. Condition ball.y > H triggers. Good.
+
+Win check:
+
+```js
+if (bricks.every(b => !b.alive)) {
+  status = 'win';
+  showOverlay('Победа! 🎉 Счёт: ' + score);
+}
+```
+
+updateHud:
+
+```js
+function updateHud() {
+  scoreEl.textContent = score;
+  livesEl.textContent = lives;
+}
+```
+
+showOverlay:
+
+```js
+function showOverlay(msg) {
+  overlay.innerHTML = msg + '<br><small>Нажми или коснись экрана, чтобы начать заново</small>';
+  overlay.classList.add('show');
+}
+```
+
+restart:
+
+```js
+function restart() {
+  overlay.classList.remove('show');
+  resetGame();
+}
+```
+
+resetGame resets score, lives, bricks, paddle, ball, status.
+
+Event handlers:
+
+Keyboard:
+
+```js
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') keys.left = true;
+  if (e.key === 'ArrowRight') keys.right = true;
+  if (status !== 'playing') restart();
+});
+window.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft') keys.left = false;
+  if (e.key === 'ArrowRight') keys.right = false;
+});
+```
+
+Hmm, on win/lose any key restarts. But ArrowLeft/Right also set keys. Fine.
+
+Mouse:
+
+```js
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  paddle.x = clamp(x - paddle.w / 2, 0, W - paddle.w);
+});
+```
+
+Touch:
+
+```js
+canvas.addEventListener('touchstart', e => {
+  if (status !== 'playing') restart();
+  else handleTouch(e);
+}, { passive: true });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  handleTouch(e);
+}, { passive: false });
+
+function handleTouch(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.touches[0].clientX - rect.left;
+  paddle.x = clamp(x - paddle.w / 2, 0, W - paddle.w);
+}
+```
+
+Overlay click/touch to restart:
+
+```js
+overlay.addEventListener('click', restart);
+overlay.addEventListener('touchstart', e => { e.preventDefault(); restart(); }, { passive: false });
+```
+
+Resize:
+
+```js
+window.addEventListener('resize', () => {
+  setupSize();
+  resetGame(); // reset on resize
+});
+```
+
+Hmm resetGame on resize resets score/lives. Acceptable. Or keep score/lives and just rebuild bricks. Let's keep score/lives? Actually resetting is simpler. Let's reset.
+
+Actually, let's not reset on resize to avoid losing progress; instead just rebuild bricks and clamp positions. But brick layout changes with W. Let's rebuild bricks (fresh) but keep score/lives/status. Hmm, that's a bit odd but fine. Let's do: on resize, setupSize, rebuild bricks, clamp paddle/ball. Keep score/lives. Actually that could cause weird state. Let's just reset fully on resize — simplest and clean. User can restart anyway.
+
+Let me just reset on resize. Fine.
+
+Draw:
+
+```js
+function draw() {
+  // фон
+  ctx.fillStyle = '#1e2233';
+  ctx.fillRect(0, 0, W, H);
+
+  // кирпичи
+  for (const b of bricks) {
+    if (!b.alive) continue;
+    ctx.fillStyle = ROW_COLORS[b.row % ROW_COLORS.length];
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+  }
+
+  // платформа
+  ctx.fillStyle = '#4fc3f7';
+  roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 6);
+  ctx.fill();
+
+  // мяч
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+```
+
+Loop:
+
+```js
+function loop() {
+  step();
+  draw();
+  requestAnimationFrame(loop);
+}
+```
+
+step includes keyboard paddle movement:
+
+```js
+function step() {
+  if (status !== 'playing') return;
+
+  // клавиатура
+  if (keys.left)  paddle.x -= KEY_SPEED;
+  if (keys.right) paddle.x += KEY_SPEED;
+  paddle.x = clamp(paddle.x, 0, W - paddle.w);
+
+  // мяч
+  ball.x += ball.dx;
+  ball.y += ball.dy;
+
+  // стены
+  ...
+
+  // платформа
+  ...
+
+  // кирпичи
+  collideBricks();
+
+  // низ
+  if (ball.y > H) { ... }
+
+  // победа
+  if (bricks.every(b => !b.alive)) { ... }
+}
+```
+
+collideBricks as above with return after one hit.
+
+Let me also handle: after brick collision, if ball is still overlapping next brick, fine.
+
+Init:
+
+```js
+setupSize();
+resetGame();
+updateHud();
+loop();
+```
+
+resetGame sets status='playing', resets ball, etc. updateHud shows score 0, lives 3.
+
+Wait, resetGame resets score=0, lives=3. Then updateHud. Good.
+
+Let me double-check ball start: resetBall sets ball at paddle center, dy upward. Good.
+
+One issue: when status !== 'playing', step returns early, so ball doesn't move. But draw still draws. Overlay shown. Fine.
+
+Also, on win/lose, keyboard/touch/click restarts. Good.
+
+Let me also ensure touch-action: none on canvas so touchmove doesn't cause scroll. And touch-action: manipulation on body. Actually touch-action: none on canvas prevents default touch behaviors (scroll, zoom) so our preventDefault works. Good.
+
+Let me also add user-select none maybe.
+
+Let me write final HTML.
+
+Let me reconsider brick height: cellH = 24, brick h = 20 (cellH-4). 5 rows → 130px tall brick area. Ball starts at paddle.y - r - 4 = H-24-8-4 = H-36. If H=560, ball at 524. Bricks at top 10..130. Plenty of space. Good.
+
+Paddle width = W/5 ≈ 80 for W=400. Good.
+
+Let me also make sure ball doesn't get stuck. normalize ensures speed.
+
+Edge: if ball.dx becomes 0 (pure vertical), normalize gives dx=0. Ball goes straight up, hits bricks, bounces dy. Fine. But dx stays 0 until paddle hit gives offset. Actually after brick side hit, dx reverses but stays 0? If dx=0, reversing gives 0. Hmm. Ball would be pure vertical forever unless paddle hit. That's a problem: ball never moves horizontally, just bounces up/down between top wall and bricks/paddle. Actually that's okay-ish but boring. To avoid, ensure initial dx nonzero. resetBall sets dx = ±SPEED/√2, so nonzero. Good. After paddle hit, offset might be 0 if ball exactly at paddle center → dx=0. Then normalize keeps dy=-SPEED, dx=0. Ball goes straight up. Then brick side hits reverse dx=0 → stays 0. Ball stuck vertical. Hmm.
+
+To prevent, after paddle hit, if offset near 0, add small random. Let's do: ball.dx = offset * SPEED; if Math.abs(ball.dx) < 0.5, ball.dx = (Math.random()<0.5?1:-1)*0.5. Then normalize. That ensures horizontal movement. Good.
+
+Actually let's just ensure dx magnitude at least some. Let me add: after computing dx, if abs < 1, set to ±1. Then normalize. Fine.
+
+Let me write that.
+
+Also brick collision: if ball hits side, dx reverses. If dx was 0... but we ensured nonzero. Fine.
+
+Let me also consider: ball might hit two bricks simultaneously? We return after one. Next frame might hit another. Fine.
+
+Let me also consider ball speed increasing over time? Not required. Keep constant SPEED=4. Maybe increase slightly for challenge. Let's keep constant.
+
+Actually let me add slight speed increase per brick destroyed? Optional. Let's keep constant for simplicity.
+
+Let me finalize.
+
+One more: lives display as hearts? Let's just show number. Fine.
+
+Let me write the complete code now.
+
+Also add a subtle: ball trail? No.
+
+Let me write.
+
+Actually, let me reconsider the bottom loss condition. ball.y > H. But ball could be caught by paddle at paddle.y = H-24. The paddle collision triggers when ball.y + ball.r >= paddle.y, i.e., ball.y >= H-32. So ball gets repositioned to paddle.y - r = H-32. So ball never reaches H unless missed. If missed (ball.x outside paddle), ball.y keeps going. When ball.y > H, lost. Good. But what if ball.y reaches H-32 but ball.x outside paddle? Then paddle collision condition requires ball.x within paddle. So no catch. Ball continues to H. Lost. Good.
+
+Wait, paddle collision condition: ball.dy > 0 && ball.y + ball.r >= paddle.y && ball.x within paddle. If ball.x outside paddle, no collision, ball keeps descending past H. Lost. Good.
+
+Let me also ensure ball.y > H triggers only once per life loss. After losing, resetBall repositions ball above paddle. So ball.y back to H-36. Good.
+
+Let me write final.
+
+Let me also handle: when status becomes 'lose' or 'win', we should stop the loop? step returns early so ball doesn't move. But we still call loop via rAF. That's fine; ball frozen. Actually ball position frozen. Fine.
+
+Let me write the HTML now. I'll include comments in Russian.
+
+Let me also make sure the overlay text includes score. Good.
+
+Let me also add a small "start" hint? The game auto-starts. Fine.
+
+Final code:
+
+I'll write it cleanly.
+
+Let me double check roundRect function uses ctx. Yes.
+
+Let me write.
+
+Actually, I realize I should make the canvas background distinct from body. Canvas bg #1e2233, body #12121a. Good.
+
+Let me also add border radius.
+
+Let me write final answer with the complete single HTML file.
+
+I'll add explanatory text in Russian before/after code briefly.
+
+Let me write the code fully now.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Арканоид</title>
+<style>
+  body {
+    margin: 0;
+    background: #12121a;
+    color: #e8e8f0;
+    font-family: system-ui, "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    touch-action: manipulation;
+    user-select: none;
+  }
+  .hud {
+    display: flex;
+    gap: 28px;
+    padding: 12px 20px;
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .hud .val { color: #ffd54f; }
+  .wrap { position: relative; }
+  canvas {
+    display: block;
+    background: #1e2233;
+    border: 2px solid #3a3f55;
+    border-radius: 10px;
+    touch-action: none;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: rgba(0,0,0,.55);
+    color: #fff;
+    font-size: 26px;
+    font-weight: 700;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s;
+  }
+  .overlay.show { opacity: 1; pointer-events: auto; }
+  .overlay small { font-size: 14px; font-weight: 400; color: #bcd; }
+  .hint {
+    margin: 10px 16px;
+    font-size: 13px;
+    color: #9aa7;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<div class="hud">
+  Счёт: <span class="val" id="score">0</span>
+  Жизни: <span class="val" id="lives">3</span>
+</div>
+
+<div class="wrap">
+  <canvas id="game"></canvas>
+  <div id="overlay" class="overlay"></div>
+</div>
+
+<p class="hint">Управление: стрелки ← / →, мышь, или палец на экране (на мобильном)</p>
+
+<script>
+/* ================== Настройки ================== */
+const COLS = 8;            // число кирпичей в ряд
+const ROWS = 5;            // число рядов кирпичей
+const SPEED = 4;           // скорость мяча (px/кадр)
+const BALL_R = 8;          // радиус мяча
+const KEY_SPEED = 5;       // скорость платформы при клавишах
+const BRICK_POINTS = 10;   // очки за кирпич
+const ROW_COLORS = ['#e74c3c','#f39c12','#f1c40f','#2ecc71','#3494de'];
+
+const canvas  = document.getElementById('game');
+const ctx     = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const overlay = document.getElementById('overlay');
+
+let W = 0, H = 0;
+let score = 0, lives = 3, status = 'playing'; // playing | win | lose
+let bricks = [];
+let paddle = { x:0, y:0, w:0, h:12 };
+let ball   = { x:0, y:0, dx:0, dy:0, r:BALL_R };
+const keys = { left:false, right:false };
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/* ================== Разбор игры ================== */
+function setupSize() {
+  W = Math.min(window.innerWidth  - 20, 400);
+  H = Math.min(window.innerHeight - 120, 560);
+  canvas.width  = W;
+  canvas.height = H;
+}
+
+function resetGame() {
+  score = 0;
+  lives = 3;
+  status = 'playing';
+
+  paddle.w = Math.round(W / 5);
+  paddle.x = (W - paddle.w) / 2;
+  paddle.y = H - 24;
+
+  // кирпичи
+  bricks = [];
+  const pad  = 8;
+  const cellW = (W - pad*2) / COLS;
+  const cellH = 24;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      bricks.push({
+        x: pad + c * cellW,
+        y: 10 + r * cellH,
+        w: cellW - 4,
+        h: cellH - 4,
+        row: r,
+        alive: true
+      });
+    }
+  }
+  resetBall();
+  updateHud();
+}
+
+function resetBall() {
+  ball.x = paddle.x + paddle.w / 2;
+  ball.y = paddle.y - BALL_R - 4;
+  const sign = Math.random() < 0.5 ? 1 : -1;
+  ball.dx = sign * SPEED / Math.SQRT2;
+  ball.dy = -SPEED / Math.SQRT2;
+}
+
+function normalize() {
+  const m = Math.hypot(ball.dx, ball.dy);
+  ball.dx = ball.dx / m * SPEED;
+  ball.dy = ball.dy / m * SPEED;
+}
+
+function updateHud() {
+  scoreEl.textContent = score;
+  livesEl.textContent = lives;
+}
+
+function showOverlay(msg) {
+  overlay.innerHTML = msg + '<br><small>Нажми или коснись, чтобы начать заново</small>';
+  overlay.classList.add('show');
+}
+
+function restart() {
+  overlay.classList.remove('show');
+  resetGame();
+}
+
+/* ================== Столкновение с кирпичами ================== */
+function hitBricks() {
+  for (let i = 0; i < bricks.length; i++) {
+    const b = bricks[i];
+    if (!b.alive) continue;
+    const hitX = ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w;
+    const hitY = ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h;
+    if (hitX && hitY) {
+      b.alive = false;
+      score += BRICK_POINTS;
+      // ось по оси: если мяч сверху/снизу кирпича — вертикальный удар, иначе горизонтальный
+      if (ball.y < b.y || ball.y > b.y + b.h) ball.dy = -ball.dy;
+      else                                   ball.dx = -ball.dx;
+      updateHud();
+      return; // одно столкновение за кадр
+    }
+  }
+}
+
+/* ================== Шаг игры ================== */
+function step() {
+  if (status !== 'playing') return;
+
+  // движение платформы клавишами
+  if (keys.left)  paddle.x -= KEY_SPEED;
+  if (keys.right) paddle.x += KEY_SPEED;
+  paddle.x = clamp(paddle.x, 0, W - paddle.w);
+
+  // движение мяча
+  ball.x += ball.dx;
+  ball.y += ball.dy;
+
+  // стены
+  if (ball.x <  ball.r)      { ball.x =  ball.r;      ball.dx = -ball.dx; }
+  if (ball.x > W - ball.r)   { ball.x = W - ball.r;   ball.dx = -ball.dx; }
+  if (ball.y <  ball.r)      { ball.y =  ball.r;      ball.dy = -ball.dy; }
+
+  // платформа
+  if (ball.dy > 0 && ball.y + ball.r >= paddle.y &&
+      ball.x >= paddle.x && ball.x <= paddle.x + paddle.w) {
+    ball.y = paddle.y - ball.r;
+    const offset = (ball.x - (paddle.x + paddle.w/2)) / (paddle.w/2); // -1..+1
+    ball.dx = offset * SPEED;
+    if (Math.abs(ball.dx) < 1) ball.dx = (Math.random()<0.5?1:-1); //避免 чистая вертикаль
+    ball.dy = -SPEED;
+    normalize();
+  }
+
+  // кирпичи
+  hitBricks();
+
+  // низ — теряем жизнь
+  if (ball.y > H) {
+    lives--;
+    updateHud();
+    if (lives === 0) {
+      status = 'lose';
+      showOverlay('Игра окончена! Счёт: ' + score);
+    } else {
+      resetBall();
+    }
+  }
+
+  // победа — все кирпичи разрушены
+  if (bricks.every(b => !b.alive)) {
+    status = 'win';
+    showOverlay('Победа! 🎉 Счёт: ' + score);
+  }
+}
+
+/* ================== Отрисовка ================== */
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function draw() {
+  ctx.fillStyle = '#1e2233';
+  ctx.fillRect(0, 0, W, H);
+
+  for (const b of bricks) {
+    if (!b.alive) continue;
+    ctx.fillStyle = ROW_COLORS[b.row % ROW_COLORS.length];
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+  }
+
+  ctx.fillStyle = '#4fc3f7';
+  roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 6);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+}
+
+/* ================== Управление ================== */
+// клавиатура
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft')  keys.left  = true;
+  if (e.key === 'ArrowRight') keys.right = true;
+  if (status !== 'playing') restart();
+});
+window.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft')  keys.left  = false;
+  if (e.key === 'ArrowRight') keys.right = false;
+});
+
+// мышь
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  paddle.x = clamp(x - paddle.w/2, 0, W - paddle.w);
+});
+
+// палец (мобильный)
+function touchMove(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.touches[0].clientX - rect.left;
+  paddle.x = clamp(x - paddle.w/2, 0, W - paddle.w);
+}
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  touchMove(e);
+}, { passive:false });
+canvas.addEventListener('touchstart', e => {
+  if (status !== 'playing') restart();
+  else touchMove(e);
+}, { passive:true });
+
+// перезапуск по клику/касанию оверлея
+overlay.addEventListener('click',     restart);
+overlay.addEventListener('touchstart', e => { e.preventDefault(); restart(); }, { passive:false });
+
+// при изменении размера окна — пересоздаём игру
+window.addEventListener('resize', () => { setupSize(); resetGame(); });
+
+/* ================== Запуск ================== */
+setupSize();
+resetGame();
+updateHud();
+
+function loop() {
+  step();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+
+</body>
+</html>
+```
+
+Wait, I have a comment with Chinese characters "避免 чистая вертикаль" — let me change to Russian: "чтобы мяч не движется строго вертикально". Let me fix.
+
+Also `Math.random()<0.5?1:-1` sets dx to ±1, then normalize scales to SPEED magnitude. So dx becomes ±(SPEED/√2)? Actually normalize: m = hypot(1, SPEED) = hypot(1,4)=√17≈4.12. dx = 1/4.12*4 ≈ 0.97, dy = 4/4.12*4 ≈ 3.88. Total speed 4. Good, slight horizontal. Fine.
+
+Hmm, but offset*SPEED could be up to ±4 when ball at edge. Then dx=±4, dy=-4, total speed hypot(4,4)=5.66, normalize scales to SPEED=4 → dx=±2.83, dy=±2.83. Good.
+
+Let me double-check: normalize keeps total speed constant at SPEED. Good.
+
+One concern: after paddle hit, ball.dy = -SPEED, ball.dx = offset*SPEED. If offset=0, dx=0. Then we add ±1 if abs<1. So dx=±1. normalize → dx≈0.97, dy≈3.88. Ball moves diagonally. Good, avoids pure vertical.
+
+But wait, what if ball hits paddle at exact center repeatedly? offset=0 each time, dx=±1 random. Fine.
+
+Let me also verify brick collision axis heuristic. ball.y < b.y → ball above brick → vertical hit (reverse dy). ball.y > b.y + b.h → ball below brick → vertical hit. Otherwise ball.y within brick vertical span → horizontal hit (reverse dx). Good.
+
+But there's subtlety: ball could be overlapping brick horizontally but ball.y within span → horizontal. Reverse dx. Good.
+
+Edge: ball hits brick from below (ball.y below brick bottom) → vertical, reverse dy (ball goes up). Good. From above → vertical, reverse dy (ball goes down). Good.
+
+I think this is fine.
+
+Let me also consider: ball might pass through brick in one frame if speed high? SPEED=4, ball moves 4px/frame. Brick h=20. So ball can't skip. Fine.
+
+Let me also ensure ball doesn't get stuck between two bricks. We return after one collision. Next frame ball moved, might hit another. Fine.
+
+Let me also verify win condition: bricks.every(b => !b.alive). After all destroyed, status='win', overlay shown. step returns early next frames. Good.
+
+Lose: lives===0 → status='lose'. Good.
+
+Restart via overlay click/touch or any key. Good.
+
+Resize resets game. Good.
+
+I think the code is complete. Let me also add a brief intro text in Russian.
+
+Let me also double-check the HUD: "Счёт: 0" and "Жизни: 3". Good.
+
+Let me also ensure canvas touch-action: none prevents scrolling. And body touch-action: manipulation. Good.
+
+One more: the overlay covers canvas with inset:0. It's absolutely positioned within .wrap (position:relative). Good. overlay.show pointer-events auto so clicks register. Good.
+
+I'll present the final code with a short explanation.
+
+Let me fix the Chinese comment to Russian.
+
+Also I should double check: `overlay.addEventListener('click', restart)` — restart is function reference. Good.
+
+Let me also make sure resetGame calls resetBall and updateHud. Good.
+
+Final.
+
+Actually, let me reconsider: on resize, resetGame resets score/lives to 0/3. That might annoy user if they were mid-game. But it's acceptable for a simple game. Alternatively, keep score/lives and just rebuild bricks. Let me keep score/lives on resize? Hmm, but brick layout changes. Let me just reset fully. It's fine. User can restart anyway via overlay. Actually resize doesn't show overlay. Let me just reset. Fine.
+
+I'll go with reset on resize.
+
+Let me write final answer.
+
+I'll add a short Russian intro and then the code. Keep it concise.
+
+Let me produce the final HTML.
+
+I want to make sure the code is a single page as requested. Yes, one HTML file.
+
+Let me finalize.

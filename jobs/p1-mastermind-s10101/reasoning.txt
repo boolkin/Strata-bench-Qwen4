@@ -1,0 +1,19 @@
+Let's create a Mastermind game as a single HTML file, with a responsive design, mobile-friendly.
+
+Requirements:
+- Game field with history, bottom-aligned (flex column, justify-content: flex-end)
+- Current attempt block
+- Control panel: 6 colored circles (3+3 in 2 rows), on the right side 2 buttons stacked vertically ("Проверить", "Убрать"), and at the very bottom a "Новая игра" button
+- Feedback pegs: black = correct position, white = correct color but wrong position
+- Win message showing the number of attempts and the correct combination
+- All in one file
+
+Let's write clean code.
+
+Colors: 6 colors, e.g. red, blue, green, yellow, orange, purple.
+
+Standard algorithm: first count exact matches, then count remaining color matches.
+
+Layout: full-height flex column. Game field is flex:1, overflow-y auto, justify-content flex-end.
+
+Write the code with Russian labels.

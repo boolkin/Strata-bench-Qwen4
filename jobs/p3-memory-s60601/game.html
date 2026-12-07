@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+  body { margin:0; font-family:system-ui,sans-serif; background:#0f172a; color:#e2e8f0 }
+  .wrap { max-width:420px; margin:auto; padding:24px }
+  h1 { margin:0 0 16px; text-align:center; font-size:1.3rem }
+  .stats { display:flex; justify-content:center; gap:20px; font-size:.9rem; margin-bottom:20px }
+  .board { display:grid; grid-template-columns:repeat(4,1fr); gap:12px }
+  .card { aspect-ratio:1; background:#1e293b; border-radius:14px; cursor:pointer;
+    display:grid; place-items:center; font-size:2rem; transition:.35s }
+  .card span { opacity:0; transform:scale(.6); transition:.35s }
+  .card.flip { background:#38bdf8; box-shadow:0 0 14px #38bdf866 }
+  .card.flip span { opacity:1; transform:scale(1) }
+  .card:not(.flip):hover { background:#243348 }
+  .win { display:none; margin-top:20px; text-align:center; background:#1e293b; padding:16px; border-radius:14px }
+  .win.show { display:block }
+  button { margin-top:12px; padding:10px 24px; border:0; border-radius:10px; background:#38bdf8; color:#0f172a; font-weight:600; cursor:pointer }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Мемори</h1>
+  <div class="stats">Ходы: <b id="moves">0</b> · Время: <b id="time">0:00</b></div>
+  <div class="board" id="board"></div>
+  <div class="win" id="win">Готово! <span id="final"></span><br><button id="again">Заново</button></div>
+</div>
+<script>
+const S = ['★','☾','⚡','✿','♛','☂','✦','⚙'];
+const board = document.getElementById('board');
+const movesEl = document.getElementById('moves');
+const timeEl = document.getElementById('time');
+const winEl = document.getElementById('win');
+const finalEl = document.getElementById('final');
+let sel = [], moves = 0, start = null, timer = null;
+
+function deal() {
+  const deck = [...S, ...S].sort(() => Math.random() - .5);
+  board.innerHTML = deck.map(s => `<div class="card" data-s="${s}"><span>${s}</span></div>`).join('');
+}
+
+function reset() {
+  sel = []; moves = 0; start = null;
+  clearInterval(timer); timer = null;
+  movesEl.textContent = 0;
+  timeEl.textContent = '0:00';
+  winEl.classList.remove('show');
+  deal();
+}
+
+function tick() {
+  const sec = Math.floor((Date.now() - start) / 1000);
+  timeEl.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+board.onclick = e => {
+  const c = e.target.closest('.card');
+  if (!c || c.classList.contains('flip') || sel.length === 2) return;
+  if (!start) { start = Date.now(); timer = setInterval(tick, 1000); }
+  c.classList.add('flip');
+  sel.push(c);
+  if (sel.length === 2) {
+    moves++;
+    movesEl.textContent = moves;
+    if (sel[0].dataset.s === sel[1].dataset.s) {
+      sel = [];
+      if (board.querySelectorAll('.card.flip').length === 16) {
+        clearInterval(timer);
+        finalEl.textContent = `${moves} ходов за ${timeEl.textContent}`;
+        winEl.classList.add('show');
+      }
+    } else {
+      setTimeout(() => { sel.forEach(x => x.classList.remove('flip')); sel = []; }, 700);
+    }
+  }
+};
+
+document.getElementById('again').onclick = reset;
+reset();
+</script>
+</body>
+</html>

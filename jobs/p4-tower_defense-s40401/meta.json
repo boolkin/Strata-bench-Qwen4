@@ -1,0 +1,15 @@
+{
+  "profile": "p4",
+  "profile_title": "Профиль 4 — Balanced q4lite",
+  "task": "tower_defense",
+  "task_title": "Tower Defense",
+  "seed": 40401,
+  "status": "pass",
+  "note": "",
+  "gen_tps": 29.8,
+  "gen_n": 17915,
+  "reasoning_n": 7304,
+  "prompt_n": 117,
+  "wall_s": 601.9261,
+  "finish": "stop"
+}

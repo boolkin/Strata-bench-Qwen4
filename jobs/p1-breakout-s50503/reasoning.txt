@@ -1,0 +1,29 @@
+The user is asking for a complete Breakout game in a single HTML page. Let's write a polished single-file game with the following:
+- Paddle (arrow keys, mouse, touch)
+- Ball
+- Bricks
+- 3 lives
+- Score
+- Win state after destroying all bricks
+- Russian labels
+
+Write clean code using canvas, game loop, levels probably just one, restart button. Keep it complete but not too long. Include HUD, start/pause, game over/win screens.
+
+Let's write it.
+
+Main features:
+- Canvas 800x600, responsive scaling.
+- Paddle moves with arrow keys, mouse movement, touch drag.
+- Ball bounces, paddle angle based on hit position.
+- Colored rows of bricks, score per brick.
+- Lives = 3, lose ball → reset ball on paddle, or just launch.
+- All bricks destroyed → win screen.
+- Restart button.
+
+Write the code with comments in Russian. Use requestAnimationFrame with delta time. Handle devicePixelRatio? Keep it simple: fixed canvas size, CSS max-width 100%.
+
+Touch: touchmove → set paddle's x. Also tap to launch.
+
+Space or click to launch the ball.
+
+Let's create the complete file.

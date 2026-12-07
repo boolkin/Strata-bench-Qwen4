@@ -1,0 +1,11 @@
+The user is asking for a Tetris game in a single HTML page using HTML, CSS, and JS. Let me write a complete, working Tetris game in Russian. I'll include the following:
+
+- Canvas-based rendering
+- 7 types of tetrominoes with colors
+- Rotation, movement, soft drop, hard drop
+- Line clearing, score, level, speed increase
+- Next piece preview
+- Game over screen
+- Pause
+
+I'll write clean code with comments in Russian.

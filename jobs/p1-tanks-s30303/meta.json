@@ -1,0 +1,15 @@
+{
+  "profile": "p1",
+  "profile_title": "Профиль 1 — IQ4_XS",
+  "task": "tanks",
+  "task_title": "Tanks",
+  "seed": 30303,
+  "status": "pass",
+  "note": "",
+  "gen_tps": 94.1,
+  "gen_n": 15580,
+  "reasoning_n": 7897,
+  "prompt_n": 4,
+  "wall_s": 165.5455,
+  "finish": "stop"
+}

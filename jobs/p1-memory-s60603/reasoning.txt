@@ -1,0 +1,10 @@
+The user wants a memory game in a single HTML file, 4x4 grid, 8 pairs, flip on click, move count and timer, victory condition, mobile-friendly, minimal code (about 150 lines), modern look. Let's write clean code.
+
+Write a compact but readable single-file HTML with CSS and JS included. Use emoji symbols. Features:
+- Shuffle 8 pairs
+- Flip on click, compare 2 cards
+- Move count, timer starts on first flip
+- Victory overlay with restart
+- Responsive: max-width, grid, aspect-ratio
+
+Let's write it carefully, around 150 lines.

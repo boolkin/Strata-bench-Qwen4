@@ -1,0 +1,15 @@
+{
+  "profile": "p1",
+  "profile_title": "Профиль 1 — IQ4_XS",
+  "task": "tetris",
+  "task_title": "Tetris",
+  "seed": 20201,
+  "status": "pass",
+  "note": "",
+  "gen_tps": 110.4,
+  "gen_n": 19979,
+  "reasoning_n": 15288,
+  "prompt_n": 39,
+  "wall_s": 181.26790000000003,
+  "finish": "stop"
+}

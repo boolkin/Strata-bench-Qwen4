@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Арканоид</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 20%, #1b2a4a, #0b1020 70%);
+    font-family: 'Segoe UI', Arial, sans-serif;
+    color: #fff;
+    padding: 10px;
+    user-select: none;
+  }
+  #wrap { width: min(480px, 100%); }
+  #hud {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 4px; font-size: 18px; font-weight: 600;
+  }
+  #lives { letter-spacing: 2px; }
+  #stage { position: relative; }
+  canvas {
+    display: block; width: 100%; height: auto;
+    border-radius: 12px;
+    box-shadow: 0 0 30px rgba(0,150,255,.25);
+    touch-action: none;
+    cursor: none;
+  }
+  #overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; text-align: center;
+    background: rgba(5,10,25,.78);
+    backdrop-filter: blur(4px);
+    border-radius: 12px;
+  }
+  #overlay.hidden { display: none; }
+  #ov-title { font-size: 34px; font-weight: 800; text-shadow: 0 0 20px #4da6ff; }
+  #ov-text { font-size: 18px; opacity: .85; white-space: pre-line; }
+  #ov-btn {
+    padding: 12px 34px; font-size: 18px; font-weight: 700;
+    color: #fff; background: linear-gradient(135deg, #2f80ff, #7a3cff);
+    border: none; border-radius: 999px; cursor: pointer;
+    box-shadow: 0 4px 20px rgba(80,120,255,.5);
+    transition: transform .15s;
+  }
+  #ov-btn:hover { transform: scale(1.06); }
+  #hint { margin-top: 8px; font-size: 13px; opacity: .55; text-align: center; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hud">
+    <div id="score">Счёт: 0</div>
+    <div id="lives">❤️❤️❤️</div>
+  </div>
+  <div id="stage">
+    <canvas id="game" width="480" height="640"></canvas>
+    <div id="overlay">
+      <div id="ov-title">АРКАНОИД</div>
+      <div id="ov-text">Разбей все кирпичи!</div>
+      <button id="ov-btn">Играть</button>
+    </div>
+  </div>
+  <div id="hint">← → или мышь/палец — движение, пробел или тап — запуск мяча</div>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const overlay = document.getElementById('overlay');
+const ovTitle = document.getElementById('ov-title');
+const ovText  = document.getElementById('ov-text');
+const ovBtn   = document.getElementById('ov-btn');
+
+// Логический размер + чёткость на Retina
+const W = 480, H = 640;
+const dpr = window.devicePixelRatio || 1;
+canvas.width = W * dpr;
+canvas.height = H * dpr;
+ctx.scale(dpr, dpr);
+
+// ---------- Настройки ----------
+const PADDLE_W = 92, PADDLE_H = 14, PADDLE_Y = H - 34;
+const BALL_R = 8;
+const BASE_SPEED = 360, MAX_SPEED = 620;
+const COLS = 8, ROWS = 6;
+const BRICK_TOP = 70, BRICK_H = 22, BRICK_GAP = 6, SIDE = 10;
+const brickW = (W - SIDE * 2 - BRICK_GAP * (COLS - 1)) / COLS;
+const ROW_COLORS = ['#ff4d6d', '#ff9f43', '#ffd93d', '#6ee7b7', '#4dd0ff', '#b388ff'];
+
+// ---------- Состояние ----------
+const paddle = { x: W / 2 - PADDLE_W / 2, y: PADDLE_Y, w: PADDLE_W, h: PADDLE_H };
+const ball = { x: 0, y: 0, vx: 0, vy: 0, r: BALL_R, speed: BASE_SPEED };
+let bricks = [];
+let particles = [];
+let score = 0, lives = 3;
+let mode = 'menu'; // menu | onPaddle | play | over | win
+const keys = { left: false, right: false };
+
+function buildBricks() {
+  bricks = [];
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++)
+      bricks.push({
+        x: SIDE + c * (brickW + BRICK_GAP),
+        y: BRICK_TOP + r * (BRICK_H + BRICK_GAP),
+        w: brickW, h: BRICK_H,
+        color: ROW_COLORS[r],
+        points: (ROWS - r) * 10,
+        alive: true
+      });
+}
+
+function resetBall() {
+  ball.speed = BASE_SPEED;
+  ball.vx = 0; ball.vy = 0;
+  ball.x = paddle.x + paddle.w / 2;
+  ball.y = paddle.y - ball.r - 1;
+  mode = 'onPaddle';
+}
+
+function launch() {
+  if (mode !== 'onPaddle') return;
+  const a = (Math.random() * 0.5 + 0.25) * Math.PI; // 45°..135° вверх
+  ball.vx = Math.cos(a) * ball.speed;
+  ball.vy = -Math.sin(a) * ball.speed;
+  mode = 'play';
+}
+
+function startGame() {
+  score = 0; lives = 3;
+  particles = [];
+  buildBricks();
+  paddle.x = W / 2 - PADDLE_W / 2;
+  updateHUD();
+  overlay.classList.add('hidden');
+  resetBall();
+}
+
+function loseLife() {
+  lives--;
+  updateHUD();
+  if (lives <= 0) {
+    mode = 'over';
+    showOverlay('Игра окончена', 'Счёт: ' + score, 'Заново');
+  } else {
+    resetBall();
+  }
+}
+
+function winGame() {
+  mode = 'win';
+  showOverlay('Победа! 🎉', 'Все кирпичи разрушены!\nСчёт: ' + score, 'Играть ещё');
+}
+
+function updateHUD() {
+  scoreEl.textContent = 'Счёт: ' + score;
+  livesEl.textContent = '❤️'.repeat(lives) + '🖤'.repeat(Math.max(0, 3 - lives));
+}
+
+function showOverlay(title, text, btn) {
+  ovTitle.textContent = title;
+  ovText.textContent = text;
+  ovBtn.textContent = btn;
+  overlay.classList.remove('hidden');
+}
+
+// ---------- Частицы ----------
+function burst(x, y, color) {
+  for (let i = 0; i < 10; i++)
+    particles.push({
+      x, y,
+      vx: (Math.random() - .5) * 260,
+      vy: (Math.random() - .5) * 260 - 60,
+      life: 0.5, color
+    });
+}
+
+// ---------- Логика ----------
+function update(dt) {
+  // Платформа с клавиатуры
+  const PS = 520;
+  if (keys.left)  paddle.x -= PS * dt;
+  if (keys.right) paddle.x += PS * dt;
+  paddle.x = Math.max(0, Math.min(W - paddle.w, paddle.x));
+
+  // Частицы
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vy += 500 * dt; p.life -= dt;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  if (mode === 'onPaddle') {
+    ball.x = paddle.x + paddle.w / 2;
+    ball.y = paddle.y - ball.r - 1;
+    return;
+  }
+  if (mode !== 'play') return;
+
+  ball.x += ball.vx * dt;
+  ball.y += ball.vy * dt;
+
+  // Стены
+  if (ball.x - ball.r < 0) { ball.x = ball.r; ball.vx = Math.abs(ball.vx); }
+  if (ball.x + ball.r > W) { ball.x = W - ball.r; ball.vx = -Math.abs(ball.vx); }
+  if (ball.y - ball.r < 0) { ball.y = ball.r; ball.vy = Math.abs(ball.vy); }
+
+  // Платформа (угол отскока зависит от места удара)
+  if (ball.vy > 0 &&
+      ball.y + ball.r >= paddle.y &&
+      ball.y - ball.r <= paddle.y + paddle.h &&
+      ball.x + ball.r >= paddle.x &&
+      ball.x - ball.r <= paddle.x + paddle.w) {
+    const hit = Math.max(-1, Math.min(1, (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2)));
+    const angle = hit * (Math.PI / 3); // до 60°
+    ball.speed = Math.min(ball.speed + 8, MAX_SPEED);
+    ball.vx = Math.sin(angle) * ball.speed;
+    ball.vy = -Math.cos(angle) * ball.speed;
+    ball.y = paddle.y - ball.r - 1;
+  }
+
+  // Кирпичи
+  for (const b of bricks) {
+    if (!b.alive) continue;
+    const cx = Math.max(b.x, Math.min(ball.x, b.x + b.w));
+    const cy = Math.max(b.y, Math.min(ball.y, b.y + b.h));
+    const dx = ball.x - cx, dy = ball.y - cy;
+    if (dx * dx + dy * dy <= ball.r * ball.r) {
+      b.alive = false;
+      score += b.points;
+      updateHUD();
+      burst(cx, cy, b.color);
+      // Отражение по оси menor penetration
+      if (dx === 0 && dy === 0) {
+        ball.vy = -ball.vy;
+      } else if (Math.abs(dx) > Math.abs(dy)) {
+        ball.vx = dx > 0 ? Math.abs(ball.vx) : -Math.abs(ball.vx);
+      } else {
+        ball.vy = dy > 0 ? Math.abs(ball.vy) : -Math.abs(ball.vy);
+      }
+      break; // один кирпич за кадр
+    }
+  }
+
+  // Победа
+  if (bricks.every(b => !b.alive)) { winGame(); return; }
+
+  // Мяч упал
+  if (ball.y - ball.r > H) loseLife();
+}
+
+// ---------- Отрисовка ----------
+function rr(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Фон
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#101a33');
+  bg.addColorStop(1, '#0a0f22');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Кирпичи
+  for (const b of bricks) {
+    if (!b.alive) continue;
+    ctx.fillStyle = b.color;
+    rr(b.x, b.y, b.w, b.h, 5); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.25)';
+    rr(b.x + 2, b.y + 2, b.w - 4, b.h / 2 - 2, 4); ctx.fill();
+  }
+
+  // Частицы
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(0, p.life * 2);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+  }
+  ctx.globalAlpha = 1;
+
+  // Платформа
+  const pg = ctx.createLinearGradient(0, paddle.y, 0, paddle.y + paddle.h);
+  pg.addColorStop(0, '#7fd0ff');
+  pg.addColorStop(1, '#2f6bff');
+  ctx.fillStyle = pg;
+  rr(paddle.x, paddle.y, paddle.w, paddle.h, 7); ctx.fill();
+
+  // Мяч
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff';
+  ctx.shadowColor = '#9fd8ff';
+  ctx.shadowBlur = 14;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Подсказка запуска
+  if (mode === 'onPaddle') {
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.font = '14px Segoe UI, Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('Пробел / тап — запустить мяч', W / 2, H - 70);
+  }
+}
+
+// ---------- Игровой цикл ----------
+let lastTime = performance.now();
+function loop(t) {
+  const dt = Math.min((t - lastTime) / 1000, 0.033);
+  lastTime = t;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ---------- Управление ----------
+window.addEventListener('keydown', e => {
+  if (e.code === 'ArrowLeft')  { keys.left = true;  e.preventDefault(); }
+  if (e.code === 'ArrowRight') { keys.right = true; e.preventDefault(); }
+  if (e.code === 'Space')      { launch();           e.preventDefault(); }
+});
+window.addEventListener('keyup', e => {
+  if (e.code === 'ArrowLeft')  keys.left = false;
+  if (e.code === 'ArrowRight') keys.right = false;
+});
+
+function pointerX(e) {
+  const rect = canvas.getBoundingClientRect();
+  return (e.clientX - rect.left) * (W / rect.width);
+}
+canvas.addEventListener('pointermove', e => {
+  const x = pointerX(e);
+  paddle.x = Math.max(0, Math.min(W - paddle.w, x - paddle.w / 2));
+});
+canvas.addEventListener('pointerdown', e => {
+  const x = pointerX(e);
+  paddle.x = Math.max(0, Math.min(W - paddle.w, x - paddle.w / 2));
+  launch();
+});
+
+ovBtn.addEventListener('click', startGame);
+
+// ---------- Старт ----------
+buildBricks();
+resetBall();
+mode = 'menu';
+updateHUD();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

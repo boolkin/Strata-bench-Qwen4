@@ -1,0 +1,1194 @@
+The user is asking for a Tetris game written in HTML, CSS, and JS as a single page. Let me write a complete, working Tetris game in a single HTML file. Since the request is in Russian, I should respond in Russian.
+
+Let me create a proper Tetris game that includes the following:
+- Canvas-based rendering
+- 7 types of tetrominoes (I, O, T, S, Z, J, L)
+- Rotation, movement, soft drop / hard drop
+- Line clearing with scoring
+- Level system with increasing speed
+- Next piece preview
+- Game over screen
+- Pause
+- Score / level / line display
+
+Let me write clean, complete code.
+
+Key components:
+1. HTML structure: canvas for the board, sidebar for next piece / score / level / lines, controls info, overlay for game over / pause
+2. CSS: dark theme, nice styling
+3. JS: game logic
+
+Let me write it carefully.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Тетрис</title>
+<style>
+...
+</style>
+</head>
+<body>
+<div class="game-wrapper">
+  <div class="board-container">
+    <canvas id="board" width="300" height="600"></canvas>
+    <div id="overlay">...</div>
+  </div>
+  <div class="sidebar">
+    <div class="panel">
+      <h3>Следующая</h3>
+      <canvas id="next" width="120" height="120"></canvas>
+    </div>
+    <div class="panel">Счёт: <span id="score">0</span></div>
+    <div class="panel">Рекорд: <span id="highscore">0</span></div>
+    <div class="panel">Уровень: <span id="level">1</span></div>
+    <div class="panel">Линии: <span id="lines">0</span></div>
+    <button id="pauseBtn">Пауза</button>
+    <div class="controls">...</div>
+  </div>
+</div>
+<script>
+...
+</script>
+</body>
+</html>
+```
+
+Game logic:
+
+- Board: 10 columns × 20 rows
+- Piece definitions as matrices, or as a list of rotations
+- Colors for each piece
+
+Let me use standard SRS-style tetrominoes defined as 2D arrays:
+
+```js
+const PIECES = {
+  I: { color: '#00f0f0', shape: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]] },
+  J: { color: '#0000f0', shape: [[1,0,0],[1,1,1],[0,0,0]] },
+  L: { color: '#f0a000', shape: [[0,0,1],[1,1,1],[0,0,0]] },
+  O: { color: '#f0f000', shape: [[1,1],[1,1]] },
+  S: { color: '#00f000', shape: [[0,1,1],[1,1,0],[0,0,0]] },
+  T: { color: '#a000f0', shape: [[0,1,0],[1,1,1],[0,0,0]] },
+  Z: { color: '#f00000', shape: [[1,1,0],[0,1,1],[0,0,0]] },
+};
+```
+
+Rotation: rotate the matrix clockwise. Simple wall kicks: try offsets [0, -1, 1, -2, 2].
+
+Game loop using requestAnimationFrame and a drop timer.
+
+Scoring: 1 line = 100 × level, 2 lines = 300 × level, 3 lines = 500 × level, 4 lines = 800 × level. Soft drop = 1 point per cell, hard drop = 2 points per cell.
+
+Level: level up every 10 lines. Speed: `Math.max(100, 1000 - (level-1)*100)` ms or so.
+
+7-bag randomizer for fair piece distribution.
+
+Controls:
+- ← → move
+- ↓ soft drop
+- ↑ or X rotate clockwise
+- Z rotate counter-clockwise
+- Space hard drop
+- P / Esc pause
+- R restart (or a button)
+
+Also touch controls for mobile? Maybe I can add simple buttons for mobile. Let me add basic touch buttons — that would be nice. But keep it reasonably compact. I'll include a simple set of mobile controls that shows on small screens or touch devices. Actually, to keep the code manageable, let me include them — they're just buttons calling the same functions.
+
+Let me write the complete code.
+
+```js
+const COLS = 10, ROWS = 20, BLOCK = 30;
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const nextCanvas = document.getElementById('next');
+const nextCtx = nextCanvas.getContext('2d');
+
+let board, current, next, score, level, lines, gameOver, paused, dropInterval, lastTime, dropCounter;
+
+function createBoard() {
+  return Array.from({length: ROWS}, () => Array(COLS).fill(null));
+}
+
+// 7-bag
+let bag = [];
+function randomPieceType() {
+  if (bag.length === 0) {
+    bag = ['I','J','L','O','S','T','Z'];
+    // shuffle
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+  }
+  return bag.pop();
+}
+
+function spawnPiece() {
+  const type = next || randomPieceType();
+  ...
+}
+```
+
+Hmm, better: keep a `nextType` variable. When spawning, current = makePiece(nextType); nextType = randomPieceType().
+
+```js
+function makePiece(type) {
+  const def = PIECES[type];
+  return {
+    type,
+    color: def.color,
+    shape: def.shape.map(row => [...row]),
+    x: Math.floor((COLS - def.shape[0].length) / 2),
+    y: 0
+  };
+}
+```
+
+For I piece, y should start slightly above? Standard: spawn at y=0 with the empty row at the top. For I, shape row 1 is filled, so it renders on row 1. That works.
+
+Collision check:
+
+```js
+function collides(piece, dx=0, dy=0, shape=piece.shape) {
+  for (let y = 0; y < shape.length; y++) {
+    for (let x = 0; x < shape[y].length; x++) {
+      if (!shape[y][x]) continue;
+      const nx = piece.x + x + dx;
+      const ny = piece.y + y + dy;
+      if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
+      if (ny >= 0 && board[ny][nx]) return true;
+    }
+  }
+  return false;
+}
+```
+
+Rotate:
+
+```js
+function rotate(shape, dir) {
+  const n = shape.length;
+  const result = Array.from({length: n}, () => Array(n).fill(0));
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      if (dir > 0) result[x][n-1-y] = shape[y][x]; // clockwise
+      else result[n-1-x][y] = shape[y][x]; // counter-clockwise
+    }
+  return result;
+}
+
+function tryRotate(dir) {
+  const rotated = rotate(current.shape, dir);
+  const kicks = [0, -1, 1, -2, 2];
+  for (const k of kicks) {
+    if (!collides(current, k, 0, rotated)) {
+      current.shape = rotated;
+      current.x += k;
+      return true;
+    }
+  }
+  return false;
+}
+```
+
+O piece shouldn't rotate — either skip or allow it (rotating a square matrix looks the same, so it's fine).
+
+Lock piece:
+
+```js
+function lockPiece() {
+  current.shape.forEach((row, y) => {
+    row.forEach((val, x) => {
+      if (val && current.y + y >= 0) {
+        board[current.y + y][current.x + x] = current.color;
+      }
+    });
+  });
+  clearLines();
+  spawnPiece();
+}
+```
+
+Wait — if a piece locks partially above the top of the board (ny < 0), that's game over territory. Check for game over on spawn: if the new piece collides immediately, game over.
+
+clearLines:
+
+```js
+function clearLines() {
+  let cleared = 0;
+  for (let y = ROWS - 1; y >= 0; y--) {
+    if (board[y].every(cell => cell)) {
+      board.splice(y, 1);
+      board.unshift(Array(COLS).fill(null));
+      cleared++;
+      y++; // recheck same row
+    }
+  }
+  if (cleared) {
+    const points = [0, 100, 300, 500, 800][cleared] * level;
+    score += points;
+    lines += cleared;
+    level = Math.floor(lines / 10) + 1;
+    dropInterval = Math.max(80, 1000 - (level - 1) * 80);
+    updateStats();
+  }
+}
+```
+
+Hard drop:
+
+```js
+function hardDrop() {
+  let dy = 0;
+  while (!collides(current, 0, dy + 1)) dy++;
+  current.y += dy;
+  score += dy * 2;
+  lockPiece();
+}
+```
+
+Soft drop:
+
+```js
+function softDrop() {
+  if (!collides(current, 0, 1)) {
+    current.y++;
+    score += 1;
+  } else {
+    lockPiece();
+  }
+  dropCounter = 0;
+}
+```
+
+Game loop:
+
+```js
+function update(time = 0) {
+  if (gameOver) return;
+  const delta = time - lastTime;
+  lastTime = time;
+  if (!paused) {
+    dropCounter += delta;
+    if (dropCounter > dropInterval) {
+      if (!collides(current, 0, 1)) current.y++;
+      else lockPiece();
+      dropCounter = 0;
+    }
+    draw();
+  }
+  requestAnimationFrame(update);
+}
+```
+
+Hmm, when paused I shouldn't stop the loop entirely, otherwise I need to restart it. Better: keep rAF running, and just skip updates while paused. Also reset lastTime when unpausing to avoid a big delta. Actually, if I always compute delta = time - lastTime and set lastTime = time even while paused, then the delta stays small. Let me structure it like this:
+
+```js
+function update(time = 0) {
+  const delta = time - lastTime;
+  lastTime = time;
+  if (!paused && !gameOver) {
+    dropCounter += delta;
+    if (dropCounter > dropInterval) {
+      stepDown();
+      dropCounter = 0;
+    }
+    draw();
+  }
+  requestAnimationFrame(update);
+}
+```
+
+This works — the loop always runs.
+
+Drawing:
+
+```js
+function draw() {
+  ctx.fillStyle = '#0a0a1a'; // background... actually the canvas background via CSS; fill it anyway
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  
+  // grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ...
+  
+  // board
+  board.forEach((row, y) => row.forEach((color, x) => {
+    if (color) drawBlock(ctx, x, y, color);
+  }));
+  
+  // ghost piece
+  const ghost = {...current};
+  while (!collides(current, 0, ghostY - current.y + 1)) ...
+```
+
+Ghost: compute the drop distance:
+
+```js
+let gy = 0;
+while (!collides(current, 0, gy + 1)) gy++;
+// draw at current.y + gy with transparency
+```
+
+drawBlock with a gradient / border for a 3D-ish look:
+
+```js
+function drawBlock(c, x, y, color, size = BLOCK, alpha = 1) {
+  c.globalAlpha = alpha;
+  c.fillStyle = color;
+  c.fillRect(x * size, y * size, size, size);
+  // highlight
+  c.fillStyle = 'rgba(255,255,255,0.3)';
+  c.fillRect(x * size, y * size, size, size * 0.15);
+  // shadow
+  c.fillStyle = 'rgba(0,0,0,0.3)';
+  c.fillRect(x * size, y * size + size * 0.85, size, size * 0.15);
+  c.globalAlpha = 1;
+}
+```
+
+Simpler: fill + a bright top-left border + a dark bottom-right border. Let me use a nice-looking approach:
+
+```js
+function drawBlock(c, px, py, color, size) {
+  c.fillStyle = color;
+  c.fillRect(px, py, size, size);
+  c.strokeStyle = 'rgba(255,255,255,0.25)';
+  c.lineWidth = 2;
+  c.strokeRect(px + 1, py + 1, size - 2, size - 2);
+  ...
+}
+```
+
+Let me do this: fill the whole block, then a bright inner rectangle at the top-left, and a dark one at the bottom-right. Or a simple bevel:
+
+```js
+function drawBlock(c, x, y, color, size = BLOCK, alpha = 1) {
+  c.globalAlpha = alpha;
+  c.fillStyle = color;
+  c.fillRect(x, y, size, size);
+  c.fillStyle = 'rgba(255,255,255,0.25)';
+  c.fillRect(x, y, size, size/5); // top highlight
+  c.fillRect(x, y, size/5, size); // left highlight
+  c.fillStyle = 'rgba(0,0,0,0.25)';
+  c.fillRect(x, y + size - size/5, size, size/5); // bottom shadow
+  c.fillRect(x + size - size/5, y, size/5, size); // right shadow
+  c.strokeStyle = 'rgba(0,0,0,0.4)';
+  c.strokeRect(x+0.5, y+0.5, size-1, size-1);
+  c.globalAlpha = 1;
+}
+```
+
+Draw the next piece centered in the preview canvas.
+
+Keyboard handling:
+
+```js
+document.addEventListener('keydown', e => {
+  if (gameOver) {
+    if (e.code === 'Enter' || e.code === 'KeyR') startGame();
+    return;
+  }
+  if (e.code === 'KeyP' || e.code === 'Escape') { togglePause(); return; }
+  if (paused) return;
+  switch (e.code) {
+    case 'ArrowLeft': move(-1); break;
+    case 'ArrowRight': move(1); break;
+    case 'ArrowDown': softDrop(); break;
+    case 'ArrowUp': case 'KeyX': tryRotate(1); break;
+    case 'KeyZ': tryRotate(-1); break;
+    case 'Space': e.preventDefault(); hardDrop(); break;
+  }
+});
+```
+
+Prevent arrow keys from scrolling the page: e.preventDefault() on arrow keys and space.
+
+Overlay for game over / pause / start. Show the overlay with messages.
+
+High score in localStorage.
+
+Mobile touch controls: buttons ◀ ▶ ▼ ⟳ ⤓. Show them in a media query for narrow screens or touch. Add a div of buttons that are hidden by default and shown via media query (max-width: 700px) or (pointer: coarse).
+
+Let me also handle the start screen: initially show an overlay with "Начать игру" button. Click to start.
+
+Let me write the full code now, carefully.
+
+CSS: dark gradient background, centered flex layout, panels with a semi-transparent background, rounded corners.
+
+Full code:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Тетрис</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    font-family: 'Segoe UI', Arial, sans-serif;
+    color: #fff;
+    padding: 10px;
+  }
+  .wrapper { display: flex; gap: 20px; align-items: flex-start; }
+  .board-wrap { position: relative; }
+  canvas#board {
+    background: #0d0d1f;
+    border: 3px solid #44446a;
+    border-radius: 6px;
+    display: block;
+    box-shadow: 0 0 30px rgba(80, 80, 200, 0.3);
+  }
+  .sidebar { display: flex; flex-direction: column; gap: 12px; width: 160px; }
+  .panel {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px;
+    padding: 12px;
+    text-align: center;
+  }
+  .panel h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: #8888bb; margin-bottom: 8px; }
+  .panel .value { font-size: 24px; font-weight: bold; color: #fff; }
+  canvas#next { display: block; margin: 0 auto; }
+  button {
+    background: #4a4ae0; ...
+  }
+  .overlay {
+    position: absolute; inset: 0;
+    background: rgba(10,10,30,0.85);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    border-radius: 6px;
+    text-align: center;
+    gap: 15px;
+  }
+  .overlay.hidden { display: none; }
+  .overlay h1 { font-size: 32px; }
+  .overlay p { color: #aaa; }
+  .btn {
+    padding: 12px 30px;
+    font-size: 18px;
+    background: linear-gradient(135deg, #6a5cff, #4a3ce0);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .btn:hover { filter: brightness(1.2); }
+  .controls-info { font-size: 12px; color: #8888bb; line-height: 1.8; }
+  .touch-controls { display: none; }
+  @media (max-width: 720px) { ... }
+</style>
+```
+
+Let me think about the responsive layout: on small screens, stack vertically and show touch controls.
+
+Media query:
+
+```css
+@media (max-width: 720px) {
+  .wrapper { flex-direction: column; align-items: center; }
+  .sidebar { flex-direction: row; flex-wrap: wrap; width: 100%; justify-content: center; }
+  .controls-info { display: none; }
+  .touch-controls { display: flex; }
+}
+```
+
+Also shrink the canvas on small screens: canvas width 300 might be too big for a 320px screen with padding. Use CSS scaling: `canvas#board { max-width: 100%; height: auto; }` — canvas scales visually while internal resolution stays the same. That works.
+
+Touch controls:
+
+```html
+<div class="touch-controls">
+  <button data-action="left">◀</button>
+  <button data-action="rotate">⟳</button>
+  <button data-action="right">▶</button>
+  <button data-action="down">▼</button>
+  <button data-action="drop">⤓</button>
+</div>
+```
+
+JS:
+
+```js
+document.querySelectorAll('.touch-controls button').forEach(btn => {
+  const action = btn.dataset.action;
+  btn.addEventListener('touchstart', e => { e.preventDefault(); handleAction(action); });
+  btn.addEventListener('click', e => { handleAction(action); }); // for testing
+});
+```
+
+Hmm, touchstart + click might double-fire. touchstart preventDefault should prevent the click. But on devices without touch, click works. OK.
+
+For repeated movement on long press, I could add an interval, but let me keep it simple — single tap per press.
+
+Now let me put together the JS in full:
+
+```js
+(() => {
+  const COLS = 10, ROWS = 20, BLOCK = 30;
+  const canvas = document.getElementById('board');
+  const ctx = canvas.getContext('2d');
+  const nextCanvas = document.getElementById('next');
+  const nextCtx = nextCanvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlay-title');
+  const overlayText = document.getElementById('overlay-text');
+  const startBtn = document.getElementById('start-btn');
+  const pauseBtn = document.getElementById('pause-btn');
+  const scoreEl = ..., levelEl = ..., linesEl = ..., highscoreEl = ...;
+
+  const SHAPES = {
+    I: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+    J: [[1,0,0],[1,1,1],[0,0,0]],
+    L: [[0,0,1],[1,1,1],[0,0,0]],
+    O: [[1,1],[1,1]],
+    S: [[0,1,1],[1,1,0],[0,0,0]],
+    T: [[0,1,0],[1,1,1],[0,0,0]],
+    Z: [[1,1,0],[0,1,1],[0,0,0]]
+  };
+  const COLORS = { I:'#00e5ff', J:'#5c6cff', L:'#ff9f1c', O:'#ffe14d', S:'#3ddc55', T:'#c95cff', Z:'#ff4d6d' };
+
+  let board, current, nextType, score, level, lines, highscore;
+  let dropInterval, dropCounter, lastTime;
+  let running = false, paused = false, gameOver = false;
+  let bag = [];
+
+  highscore = parseInt(localStorage.getItem('tetris-highscore') || '0');
+  highscoreEl.textContent = highscore;
+
+  function newBag() {
+    const types = Object.keys(SHAPES);
+    for (let i = types.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [types[i], types[j]] = [types[j], types[i]];
+    }
+    return types;
+  }
+
+  function nextFromBag() {
+    if (bag.length === 0) bag = newBag();
+    return bag.pop();
+  }
+
+  function makePiece(type) {
+    const shape = SHAPES[type].map(r => [...r]);
+    return {
+      type,
+      color: COLORS[type],
+      shape,
+      x: Math.floor((COLS - shape[0].length) / 2),
+      y: 0
+    };
+  }
+
+  function collides(shape, offX, offY) {
+    for (let y = 0; y < shape.length; y++) {
+      for (let x = 0; x < shape[y].length; x++) {
+        if (!shape[y][x]) continue;
+        const nx = offX + x, ny = offY + y;
+        if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
+        if (ny >= 0 && board[ny][nx]) return true;
+      }
+    }
+    return false;
+  }
+
+  function collidesAt(piece, dx, dy, shape = piece.shape) {
+    return collides(shape, piece.x + dx, piece.y + dy);
+  }
+
+  function rotateMatrix(shape, dir) { ... }
+
+  function tryRotate(dir) { ... }
+
+  function move(dir) {
+    if (!collidesAt(current, dir, 0)) current.x += dir;
+  }
+
+  function softDrop() {
+    if (!collidesAt(current, 0, 1)) {
+      current.y++;
+      score++;
+      dropCounter = 0;
+    } else {
+      lockPiece();
+    }
+  }
+
+  function hardDrop() {
+    let d = 0;
+    while (!collidesAt(current, 0, d + 1)) d++;
+    current.y += d;
+    score += d * 2;
+    lockPiece();
+  }
+
+  function lockPiece() {
+    current.shape.forEach((row, y) => row.forEach((v, x) => {
+      if (v && current.y + y >= 0) board[current.y + y][current.x + x] = current.color;
+    }));
+    clearLines();
+    spawn();
+  }
+
+  function clearLines() { ... }
+
+  function spawn() {
+    current = makePiece(nextType);
+    nextType = nextFromBag();
+    drawNext();
+    if (collidesAt(current, 0, 0)) {
+      endGame();
+    }
+  }
+
+  function endGame() {
+    gameOver = true;
+    running = false;
+    if (score > highscore) {
+      highscore = score;
+      localStorage.setItem('tetris-highscore', highscore);
+      highscoreEl.textContent = highscore;
+    }
+    showOverlay('Игра окончена', `Счёт: ${score}`, 'Играть снова');
+  }
+
+  function startGame() {
+    board = Array.from({length: ROWS}, () => Array(COLS).fill(null));
+    score = 0; level = 1; lines = 0;
+    dropInterval = 1000; dropCounter = 0; lastTime = 0;
+    bag = [];
+    nextType = nextFromBag();
+    gameOver = false; paused = false; running = true;
+    spawn();
+    updateStats();
+    hideOverlay();
+  }
+
+  function togglePause() {
+    if (!running || gameOver) return;
+    paused = !paused;
+    if (paused) showOverlay('Пауза', '', 'Продолжить');
+    else hideOverlay();
+  }
+  ...
+})();
+```
+
+Wait, about showing the pause overlay — the overlay has a button; clicking the button should either resume or restart depending on the state. Let me manage the button behavior: startBtn's click handler checks the state:
+
+```js
+startBtn.addEventListener('click', () => {
+  if (paused) togglePause(); // resume
+  else startGame();
+});
+```
+
+Overlay text for pause: just "Пауза" and a resume button.
+
+Drawing:
+
+```js
+function draw() {
+  // background
+  ctx.fillStyle = '#0d0d1f';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = 1;
+  for (let x = 1; x < COLS; x++) {
+    ctx.beginPath();
+    ctx.moveTo(x * BLOCK + 0.5, 0);
+    ctx.lineTo(x * BLOCK + 0.5, canvas.height);
+    ctx.stroke();
+  }
+  for (let y = 1; y < ROWS; y++) {
+    ctx.beginPath();
+    ctx.moveTo(0, y * BLOCK + 0.5);
+    ctx.lineTo(canvas.width, y * BLOCK + 0.5);
+    ctx.stroke();
+  }
+
+  // locked blocks
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++)
+      if (board[y][x]) drawBlock(ctx, x * BLOCK, y * BLOCK, board[y][x], BLOCK);
+
+  // ghost
+  let ghostY = 0;
+  while (!collidesAt(current, 0, ghostY + 1)) ghostY++;
+  current.shape.forEach((row, y) => row.forEach((v, x) => {
+    if (v) drawBlock(ctx, (current.x + x) * BLOCK, (current.y + y + ghostY) * BLOCK, current.color, BLOCK, 0.2);
+  }));
+
+  // current
+  current.shape.forEach((row, y) => row.forEach((v, x) => {
+    if (v) drawBlock(ctx, (current.x + x) * BLOCK, (current.y + y) * BLOCK, current.color, BLOCK);
+  }));
+}
+```
+
+drawNext:
+
+```js
+function drawNext() {
+  nextCtx.fillStyle = '#0d0d1f';
+  nextCtx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
+  const shape = SHAPES[nextType];
+  const color = COLORS[nextType];
+  // find bounds to center
+  const size = 24;
+  const w = shape[0].length * size;
+  const h = shape.length * size;
+  const ox = (nextCanvas.width - w) / 2;
+  const oy = (nextCanvas.height - h) / 2;
+  shape.forEach((row, y) => row.forEach((v, x) => {
+    if (v) drawBlock(nextCtx, ox + x * size, oy + y * size, color, size);
+  }));
+}
+```
+
+Hmm, for I piece the shape is 4x4 with an empty row — the centering will be off. Better to compute the actual bounds:
+
+```js
+function getBounds(shape) {
+  let minX = 4, maxX = -1, minY = 4, maxY = -1;
+  ...
+}
+```
+
+Let me compute the min/max of filled cells and center based on that.
+
+```js
+function drawNext() {
+  nextCtx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+  const shape = SHAPES[nextType];
+  const color = COLORS[nextType];
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  shape.forEach((row, y) => row.forEach((v, x) => {
+    if (v) {
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    }
+  }));
+  const size = 24;
+  const w = (maxX - minX + 1) * size;
+  const h = (maxY - minY + 1) * size;
+  const ox = (nextCanvas.width - w) / 2 - minX * size;
+  const oy = (nextCanvas.height - h) / 2 - minY * size;
+  shape.forEach((row, y) => row.forEach((v, x) => {
+    if (v) drawBlock(nextCtx, ox + x * size, oy + y * size, color, size);
+  }));
+}
+```
+
+drawBlock with pixel coordinates:
+
+```js
+function drawBlock(c, px, py, color, size, alpha = 1) {
+  c.globalAlpha = alpha;
+  c.fillStyle = color;
+  c.fillRect(px, py, size, size);
+  const b = Math.max(2, size * 0.12);
+  c.fillStyle = 'rgba(255,255,255,0.3)';
+  c.fillRect(px, py, size, b);
+  c.fillRect(px, py, b, size);
+  c.fillStyle = 'rgba(0,0,0,0.3)';
+  c.fillRect(px, py + size - b, size, b);
+  c.fillRect(px + size - b, py, b, size);
+  c.strokeStyle = 'rgba(0,0,0,0.5)';
+  c.lineWidth = 1;
+  c.strokeRect(px + 0.5, py + 0.5, size - 1, size - 1);
+  c.globalAlpha = 1;
+}
+```
+
+updateStats:
+
+```js
+function updateStats() {
+  scoreEl.textContent = score;
+  levelEl.textContent = level;
+  linesEl.textContent = lines;
+}
+```
+
+Also update the high score display live when score exceeds it? Let me just update it on game over. Or live:
+
+```js
+if (score > highscore) { highscore = score; highscoreEl.textContent = highscore; localStorage.setItem(...); }
+```
+
+Inside updateStats — that's fine, simpler.
+
+Main loop:
+
+```js
+function loop(time = 0) {
+  requestAnimationFrame(loop);
+  const delta = time - lastTime;
+  lastTime = time;
+  if (!running || paused || gameOver) return;
+  dropCounter += delta;
+  if (dropCounter >= dropInterval) {
+    dropCounter = 0;
+    if (!collidesAt(current, 0, 1)) current.y++;
+    else lockPiece();
+  }
+  draw();
+}
+requestAnimationFrame(loop);
+```
+
+Note: when paused for a long time and then resumed — since lastTime is updated every frame, delta stays small. Good.
+
+One issue: when the game is not running (start screen), draw() isn't called — the canvas will be empty behind the overlay, but that's fine.
+
+Keyboard: also handle Enter for start.
+
+```js
+document.addEventListener('keydown', (e) => {
+  if (['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Space'].includes(e.code)) e.preventDefault();
+  
+  if (e.code === 'KeyP' || e.code === 'Escape') { togglePause(); return; }
+  if (gameOver || !running) {
+    if (e.code === 'Enter' || e.code === 'KeyR') startGame();
+    return;
+  }
+  if (paused) return;
+  switch (e.code) {
+    case 'ArrowLeft': move(-1); break;
+    case 'ArrowRight': move(1); break;
+    case 'ArrowDown': softDrop(); break;
+    case 'ArrowUp': case 'KeyX': tryRotate(1); break;
+    case 'KeyZ': tryRotate(-1); break;
+    case 'Space': hardDrop(); break;
+  }
+});
+```
+
+Hmm — on the start screen, !running, Enter starts the game. Good.
+
+togglePause when !running: guard.
+
+Also pause button in the sidebar:
+
+```js
+pauseBtn.addEventListener('click', togglePause);
+```
+
+Touch controls with long-press repeat for left/right/down? Keep it simple: single action per tap. Actually, for better UX, add a repeat interval on hold:
+
+```js
+function bindHold(btn, action) {
+  let interval = null;
+  const start = (e) => {
+    e.preventDefault();
+    handleAction(action);
+    if (['left','right','down'].includes(action)) {
+      interval = setInterval(() => handleAction(action), 100);
+    }
+  };
+  const stop = () => { clearInterval(interval); interval = null; };
+  btn.addEventListener('touchstart', start);
+  btn.addEventListener('touchend', stop);
+  btn.addEventListener('touchcancel', stop);
+  btn.addEventListener('mousedown', start);
+  btn.addEventListener('mouseup', stop);
+  btn.addEventListener('mouseleave', stop);
+}
+```
+
+That's decent.
+
+handleAction:
+
+```js
+function handleAction(action) {
+  if (!running || paused || gameOver) return;
+  switch (action) {
+    case 'left': move(-1); break;
+    case 'right': move(1); break;
+    case 'down': softDrop(); break;
+    case 'rotate': tryRotate(1); break;
+    case 'drop': hardDrop(); break;
+  }
+}
+```
+
+Overlay HTML:
+
+```html
+<div class="overlay" id="overlay">
+  <h1 id="overlay-title">ТЕТРИС</h1>
+  <p id="overlay-text">Складывайте фигуры и собирайте линии</p>
+  <button class="btn" id="start-btn">▶ Играть</button>
+</div>
+```
+
+showOverlay(title, text, btnText):
+
+```js
+function showOverlay(title, text, btnText) {
+  overlayTitle.textContent = title;
+  overlayText.textContent = text;
+  startBtn.textContent = btnText;
+  overlay.classList.remove('hidden');
+}
+function hideOverlay() { overlay.classList.add('hidden'); }
+```
+
+Initial state: overlay showing "ТЕТРИС" with the play button.
+
+Controls info panel:
+
+```html
+<div class="panel controls-info">
+  <h3>Управление</h3>
+  ← → — движение<br>
+  ↑ — поворот<br>
+  ↓ — падение<br>
+  Пробел — сброс<br>
+  P — пауза
+</div>
+```
+
+Level speed: dropInterval = Math.max(100, 1000 - (level - 1) * 90). Level 10 → 190ms. OK.
+
+Also add a line-clear flash animation? Could do it simply: draw the cleared rows white briefly. That adds complexity; skip for simplicity, or add a quick effect. Let me skip — keep the code clean. Actually, small effect: not needed.
+
+Also add a hold piece? Not requested; skip to keep focus.
+
+Let me double-check the rotate function for non-square shapes — all shapes are square matrices (2x2, 3x3, 4x4), so square rotation works.
+
+rotateMatrix:
+
+```js
+function rotateMatrix(shape, dir) {
+  const n = shape.length;
+  const res = Array.from({ length: n }, () => Array(n).fill(0));
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      if (dir > 0) res[x][n - 1 - y] = shape[y][x];
+      else res[n - 1 - x][y] = shape[y][x];
+    }
+  }
+  return res;
+}
+```
+
+Verify clockwise: cell (y,x) → (x, n-1-y). Top-left (0,0) → (0, n-1), top-right. Yes, that's clockwise.
+
+Counter-clockwise: (y,x) → (n-1-x, y). Top-left (0,0) → (n-1, 0), bottom-left. Yes, counter-clockwise.
+
+tryRotate:
+
+```js
+function tryRotate(dir) {
+  const rotated = rotateMatrix(current.shape, dir);
+  for (const kick of [0, -1, 1, -2, 2]) {
+    if (!collides(rotated, current.x + kick, current.y)) {
+      current.shape = rotated;
+      current.x += kick;
+      return;
+    }
+  }
+}
+```
+
+Also try shifting up by 1 for I piece near the top? Not needed.
+
+Game over check on spawn: if the new piece collides at spawn position → game over. Also if a piece locks partially above the field... the lock function only writes cells with y >= 0; the spawn collision check handles game over. Standard enough.
+
+Edge case: clearLines with the y++ trick:
+
+```js
+function clearLines() {
+  let cleared = 0;
+  for (let y = ROWS - 1; y >= 0; y--) {
+    if (board[y].every(c => c !== null)) {
+      board.splice(y, 1);
+      board.unshift(Array(COLS).fill(null));
+      cleared++;
+      y++;
+    }
+  }
+  ...
+}
+```
+
+Wait, after splice and unshift, the rows shift down; the row we just cleared is now at y+1, so y++ then y-- on the loop iteration puts us back at the same index. Correct.
+
+Scoring: `score += [0, 100, 300, 500, 800][cleared] * level;`
+
+Level up: `const newLevel = Math.floor(lines / 10) + 1; if (newLevel > level) { level = newLevel; dropInterval = Math.max(100, 1000 - (level-1)*90); }`
+
+Now let me write the final HTML. Add a title header too? The sidebar has panels; maybe add a small "ТЕТРИС" title in the sidebar. Keep it clean.
+
+Mobile layout: the board canvas is 300x600. On a phone with width 375px, `max-width: 100%` shrinks it. Sidebar panels wrap horizontally. Touch controls at the bottom.
+
+Let me write the touch controls CSS:
+
+```css
+.touch-controls {
+  display: none;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 15px;
+  width: 100%;
+}
+.touch-controls button {
+  width: 56px; height: 56px;
+  font-size: 22px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: rgba(255,255,255,0.1);
+  color: white;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.touch-controls button:active { background: rgba(255,255,255,0.25); }
+```
+
+Media query for touch: `@media (pointer: coarse), (max-width: 720px) { .touch-controls { display: flex; } }`.
+
+Wrapper layout for mobile:
+
+```css
+@media (max-width: 720px) {
+  .wrapper { flex-direction: column; align-items: center; gap: 12px; }
+  .sidebar { flex-direction: row; flex-wrap: wrap; width: 100%; max-width: 340px; justify-content: center; }
+  .sidebar .panel { flex: 1; min-width: 90px; padding: 8px; }
+  .panel h3 { margin-bottom: 4px; }
+  .panel .value { font-size: 18px; }
+  canvas#next { width: 80px; height: 80px; }  /* hmm, canvas attribute size 120x120, scale via CSS */
+  .controls-info { display: none; }
+}
+```
+
+Scaling the next canvas via CSS may distort it if the aspect ratio isn't preserved — 120x120 → 80x80 is fine (square).
+
+Pause button:
+
+```html
+<button class="btn small" id="pause-btn">⏸ Пауза</button>
+```
+
+.btn.small { padding: 8px 16px; font-size: 14px; }
+
+Full sidebar:
+
+```html
+<div class="sidebar">
+  <div class="panel">
+    <h3>Следующая</h3>
+    <canvas id="next" width="120" height="120"></canvas>
+  </div>
+  <div class="panel"><h3>Счёт</h3><div class="value" id="score">0</div></div>
+  <div class="panel"><h3>Рекорд</h3><div class="value" id="highscore">0</div></div>
+  <div class="panel"><h3>Уровень</h3><div class="value" id="level">1</div></div>
+  <div class="panel"><h3>Линии</h3><div class="value" id="lines">0</div></div>
+  <button class="btn small" id="pause-btn">⏸ Пауза</button>
+  <div class="panel controls-info">
+    <h3>Управление</h3>
+    ←/→ — движение<br>
+    ↑ — поворот<br>
+    ↓ — ускорение<br>
+    Пробел — сброс вниз<br>
+    P / Esc — пауза
+  </div>
+</div>
+```
+
+On desktop, the sidebar is a column of width 160px.
+
+Let me double check the initial draw: before the game starts, the canvas is empty (dark). The overlay covers it. Fine.
+
+Another detail: `lastTime = 0` in startGame, and the loop uses a time parameter — the first delta after start could be huge (time is the page load timestamp). Since the loop always runs and updates lastTime every frame, by the time the user clicks start, lastTime is up-to-date. Good.
+
+Also, if the tab is inactive, rAF pauses; on return, delta could be huge → dropCounter jumps → multiple steps? No — only one step per frame (dropCounter is reset to 0). But a huge delta just triggers one drop. Fine. Actually, for safety, clamp delta: `const delta = Math.min(time - lastTime, 100);`
+
+Let me finalize the code. Also add `lang="ru"`.
+
+Also verify that hard drop calls lockPiece → spawn → possible endGame. The draw after that shows the new state. OK.
+
+Score display updates: call updateStats() inside softDrop/hardDrop/clearLines. Simplest: call updateStats() inside draw()? That's every frame — light enough, but DOM writes every frame aren't ideal. Let me call it on events: after softDrop, hardDrop, clearLines, startGame. Or just call updateStats() inside draw() — honestly it's fine, but let me call it explicitly on changes. I'll call updateStats() at the end of lockPiece and in startGame.
+
+Hmm, softDrop adds score without a lock; I'll call updateStats there too. OK.
+
+Also the "Играть снова" button on the game-over overlay → startGame. startBtn handler:
+
+```js
+startBtn.addEventListener('click', () => {
+  if (paused) { togglePause(); }
+  else { startGame(); }
+});
+```
+
+When paused, the overlay shows with a "Продолжить" button. togglePause hides the overlay. Good.
+
+Escape/P during game over: togglePause guards with `if (!running || gameOver) return;`.
+
+Also add a "Меню"/restart button? The pause overlay could have a restart option. Keep it simple: pause overlay with a resume button; maybe a small restart link. Let me add a second button "Заново" in the overlay, shown only when paused. Hmm, more complexity. Alternative: always show two buttons in the overlay: main action + hidden restart button. Let me do this:
+
+```html
+<div class="overlay" id="overlay">
+  <h1 id="overlay-title">ТЕТРИС</h1>
+  <p id="overlay-text">...</p>
+  <button class="btn" id="start-btn">Играть</button>
+  <button class="btn ghost hidden" id="restart-btn">Начать заново</button>
+</div>
+```
+
+restart-btn is shown when paused or game over. Its handler: startGame().
+
+.hidden { display: none; }
+
+Inside showOverlay, toggle restart button visibility: show when paused or gameOver.
+
+Let me write it:
+
+```js
+function showOverlay(title, text, btnText, showRestart) {
+  overlayTitle.textContent = title;
+  overlayText.textContent = text;
+  startBtn.textContent = btnText;
+  restartBtn.classList.toggle('hidden', !showRestart);
+  overlay.classList.remove('hidden');
+}
+```
+
+startGame → hideOverlay.
+togglePause → paused ? showOverlay('Пауза', 'Игра приостановлена', 'Продолжить', true) : hideOverlay().
+endGame → showOverlay('Игра окончена', `Ваш счёт: ${score}`, 'Играть снова', true).
+
+Good.
+
+Now let me write it all out. I'll also include a small header title on the page? The overlay has a "ТЕТРИС" title. Maybe also add an h1 in the sidebar: `<h1 class="logo">ТЕТРИС</h1>`. Nice touch.
+
+Let me count the size: board canvas 300x600 (10x20 at 30px). Next canvas 120x120.
+
+Final code below. Let me write it carefully and completely, then a brief explanation in Russian: features, controls, how to run (save as .html and open in browser).
+
+Another consideration: `e.preventDefault()` for Space to avoid page scroll and re-triggering the button. When a button has focus, Space/Enter triggers a click — after clicking "Играть", the button keeps focus, and pressing Space would "click" it again → restart! That's a bug. Fix: blur the button after click: `startBtn.blur()` or call `this.blur()` inside the handler. Add blur to both buttons after click. Or check `document.activeElement` in the keydown handler. Simplest: blur() inside the click handler.
+
+Also for the pause button: same problem — Space during game would click the focused pause button. Blur it too.
+
+Touch buttons: mousedown handler + blur.
+
+Let me write the final answer. Include a brief explanation and a complete code block. Keep the explanation short (the code is the main content). Since it's a single-page game, a long code block is expected. Format: brief intro, code block, then a short section on features/controls. Use Russian.

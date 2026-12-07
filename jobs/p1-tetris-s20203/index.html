@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IQ4_XS · Tetris · s20203</title>
+<style>
+:root { --bg:#0f1218; --card:#171c26; --muted:#9aa7b8; --text:#e8eef8; --line:#2a3343; --ok:#7ee787; --warn:#ffd08a; --bad:#ff8a8a; --accent:#8cc2ff; }
+* { box-sizing:border-box; }
+body { margin:0; padding:28px; background:var(--bg); color:var(--text); font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+.wrap { max-width:1180px; margin:0 auto; }
+h1 { margin:0 0 6px; font-size:30px; }
+h2 { margin:34px 0 14px; font-size:21px; border-bottom:1px solid var(--line); padding-bottom:8px; }
+h3 { margin:0 0 8px; font-size:17px; }
+.sub { color:var(--muted); margin:0 0 24px; max-width:1000px; }
+.muted { color:var(--muted); }
+a { color:var(--accent); text-decoration:none; }
+a:hover { text-decoration:underline; }
+.totals { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin:18px 0 6px; }
+.total-card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; }
+.total-card span { display:block; color:var(--muted); font-size:12px; }
+.total-card b { font-size:22px; }
+.panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:18px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin:14px 0; }
+.bar-row { display:grid; grid-template-columns:minmax(150px,1.2fr) 2fr 86px; gap:10px; align-items:center; margin:7px 0; }
+.bar-label { color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bar-track { height:12px; background:#0b0f15; border-radius:999px; overflow:hidden; }
+.bar-fill { display:block; height:100%; border-radius:999px; }
+.bar-track.stack { display:flex; }
+.bar-track.stack span { display:block; height:100%; }
+.bar-value { text-align:right; font-variant-numeric:tabular-nums; font-size:12px; color:var(--muted); }
+table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+th,td { padding:9px 11px; border-bottom:1px solid var(--line); text-align:left; font-size:13px; vertical-align:top; }
+th { color:var(--muted); font-weight:600; background:#131924; white-space:nowrap; }
+td.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+td.note { max-width:430px; color:var(--muted); }
+td.links { white-space:nowrap; }
+.ok,.status-pass { color:var(--ok); font-weight:600; }
+.warn,.status-warn { color:var(--warn); font-weight:600; }
+.bad,.status-fail { color:var(--bad); font-weight:600; }
+table.sortable th { cursor:pointer; user-select:none; }
+table.sortable th::after { content:' ⇅'; color:#5b6b82; font-size:10px; }
+table.sortable th[data-dir="asc"]::after { content:' ▲'; color:#8cc2ff; }
+table.sortable th[data-dir="desc"]::after { content:' ▼'; color:#8cc2ff; }
+ul { padding-left:22px; }
+li { margin:4px 0; }
+code { color:#9cf; background:#0d1116; padding:1px 5px; border-radius:5px; }
+pre { background:#0b0f15; border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; }
+pre code { background:none; padding:0; color:#dce7f7; }
+.doc { max-width:1000px; }
+.doc h1 { font-size:28px; }
+.doc h2 { font-size:21px; }
+.doc h3 { font-size:17px; }
+.doc p, .doc li { color:var(--text); }
+.doc table th, .doc table td { font-size:13px; }
+.note { background:#1b232e; border:1px solid var(--line); border-radius:10px; padding:10px 14px; color:var(--muted); margin:12px 0; }
+.job-head { display:flex; gap:14px; flex-wrap:wrap; align-items:baseline; justify-content:space-between; }
+.job-meta { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin:14px 0; }
+.job-meta div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+.job-meta span { display:block; color:var(--muted); font-size:11px; }
+.job-meta b { font-size:14px; }
+.job-links { display:flex; gap:14px; flex-wrap:wrap; margin:12px 0; }
+details.prompt { margin:12px 0; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; }
+details.prompt summary { cursor:pointer; color:var(--accent); }
+details.prompt pre { margin:10px 0 0; max-height:420px; }
+iframe.game { width:100%; height:72vh; min-height:520px; border:1px solid var(--line); border-radius:12px; background:#000; }
+.shots { display:flex; gap:12px; flex-wrap:wrap; margin:12px 0; }
+.shots img { max-width:100%; border:1px solid var(--line); border-radius:10px; background:#000; }
+.shots img.desktop { max-width:520px; }
+.shots img.mobile { max-width:190px; }
+</style>
+</head><body><div class="wrap">
+<p><a href="../../index.html">← К отчёту</a></p>
+<div class="job-head">
+  <h1>Профиль 1 — IQ4_XS · Tetris · seed 20203</h1>
+  <span class="status-pass">Пройден</span>
+</div>
+<p class="muted">Конвертированная Unsloth UD-IQ4_XS, нативный путь Strata.</p>
+
+<div class="job-meta">
+  <div><span>Скорость</span><b>106.2 t/s</b></div>
+  <div><span>Токенов</span><b>4,812</b></div>
+  <div><span>Reasoning</span><b>170</b></div>
+  <div><span>Время</span><b>0.8 мин</b></div>
+  <div><span>Finish</span><b>stop</b></div>
+  <div><span>Prompt</span><b>4 ток.</b></div>
+</div>
+<div class="job-links">
+  <a href="game.html" target="_blank">Открыть игру отдельно</a>
+  <a href="chat.txt" target="_blank">Чат</a>
+  <a href="reasoning.txt" target="_blank">Рассуждения</a>
+  <a href="meta.json" target="_blank">meta.json</a>
+</div>
+<details class="prompt"><summary>Промпт задачи</summary><pre>напиши игру тетрис на html, css, js одной страницей
+</pre></details>
+<iframe class="game" src="game.html" title="game"></iframe>
+<div class="shots"><a href="screenshot-desktop.png" target="_blank"><img class="desktop" src="screenshot-desktop.png" alt="desktop"></a><a href="screenshot-mobile.png" target="_blank"><img class="mobile" src="screenshot-mobile.png" alt="mobile"></a></div>
+<p class="muted">Если iframe пустой, открой игру отдельной ссылкой. Ответы модели сохранены как есть.</p>
+</div></body></html>

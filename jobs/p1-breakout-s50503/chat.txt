@@ -1,0 +1,416 @@
+# Арканоид (Breakout) — одна страница
+
+Сохраните код в файл `index.html` и откройте в браузере:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Арканоид</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: linear-gradient(180deg, #0f0c29, #302b63, #24243e);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    color: #fff;
+    user-select: none;
+    touch-action: none;
+    overflow: hidden;
+  }
+
+  #hud {
+    width: min(96vw, 800px);
+    display: flex;
+    justify-content: space-between;
+    padding: 10px 4px;
+    font-size: 20px;
+    font-weight: bold;
+    text-shadow: 0 0 10px #00e5ff;
+  }
+
+  #gameWrap { position: relative; }
+
+  canvas {
+    display: block;
+    background: rgba(0, 0, 20, 0.85);
+    border: 2px solid #00e5ff;
+    border-radius: 8px;
+    box-shadow: 0 0 25px rgba(0, 229, 255, 0.4);
+    max-width: 96vw;
+    max-height: 80vh;
+    touch-action: none;
+  }
+
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 20, 0.75);
+    border-radius: 8px;
+    text-align: center;
+    gap: 16px;
+  }
+
+  #overlay.hidden { display: none; }
+
+  #overlay h1 {
+    font-size: 42px;
+    text-shadow: 0 0 20px #00e5ff;
+  }
+
+  #overlay p { font-size: 18px; opacity: 0.85; line-height: 1.6; }
+
+  #overlay button {
+    padding: 12px 36px;
+    font-size: 20px;
+    font-weight: bold;
+    color: #001;
+    background: linear-gradient(90deg, #00e5ff, #7c4dff);
+    border: none;
+    border-radius: 30px;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s;
+  }
+
+  #overlay button:hover {
+    transform: scale(1.07);
+    box-shadow: 0 0 20px #00e5ff;
+  }
+
+  #hint { margin-top: 8px; font-size: 14px; opacity: 0.6; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <span id="score">Счёт: 0</span>
+  <span id="lives">Жизни: ❤❤❤</span>
+</div>
+
+<div id="gameWrap">
+  <canvas id="game" width="800" height="600"></canvas>
+  <div id="overlay">
+    <h1 id="ovTitle">АРКАНОИД</h1>
+    <p id="ovText">Разрушьте все кирпичи!<br>
+      Управление: ← → мышь, палец или пробел — запуск мяча</p>
+    <button id="ovBtn">Играть</button>
+  </div>
+</div>
+
+<div id="hint">← → / мышь / палец — движение · Пробел или клик — запуск мяча</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  const scoreEl = document.getElementById('score');
+  const livesEl = document.getElementById('lives');
+  const overlay = document.getElementById('overlay');
+  const ovTitle = document.getElementById('ovTitle');
+  const ovText  = document.getElementById('ovText');
+  const ovBtn   = document.getElementById('ovBtn');
+
+  // ---------- Состояние игры ----------
+  const state = {
+    mode: 'menu',          // menu | playing | paused | over | win
+    score: 0,
+    lives: 3,
+  };
+
+  const paddle = { w: 120, h: 16, x: W / 2 - 60, y: H - 30, speed: 600 };
+  const ball = { r: 9, x: W / 2, y: H - 50, vx: 0, vy: 0, speed: 380, stuck: true };
+
+  // ---------- Кирпичи ----------
+  const BRICK_ROWS = 6, BRICK_COLS = 10;
+  const brick = { w: 70, h: 24, pad: 6, top: 60, left: 0 };
+  brick.left = (W - (BRICK_COLS * brick.w + (BRICK_COLS - 1) * brick.pad)) / 2;
+
+  const ROW_COLORS = ['#ff1744', '#ff9100', '#ffea00', '#00e676', '#00b0ff', '#d500f9'];
+  let bricks = [];
+
+  function buildBricks() {
+    bricks = [];
+    for (let r = 0; r < BRICK_ROWS; r++) {
+      for (let c = 0; c < BRICK_COLS; c++) {
+        bricks.push({
+          x: brick.left + c * (brick.w + brick.pad),
+          y: brick.top + r * (brick.h + brick.pad),
+          color: ROW_COLORS[r % ROW_COLORS.length],
+          alive: true,
+          points: (BRICK_ROWS - r) * 10
+        });
+      }
+    }
+  }
+
+  // ---------- Управление ----------
+  const keys = { left: false, right: false };
+
+  document.addEventListener('keydown', e => {
+    if (e.code === 'ArrowLeft')  keys.left = true;
+    if (e.code === 'ArrowRight') keys.right = true;
+    if (e.code === 'Space') { e.preventDefault(); launchBall(); }
+    if (e.code === 'KeyP' && state.mode === 'playing') state.mode = 'paused';
+    else if (e.code === 'KeyP' && state.mode === 'paused') state.mode = 'playing';
+  });
+  document.addEventListener('keyup', e => {
+    if (e.code === 'ArrowLeft')  keys.left = false;
+    if (e.code === 'ArrowRight') keys.right = false;
+  });
+
+  // Мышь
+  canvas.addEventListener('mousemove', e => {
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (W / rect.width);
+    paddle.x = clamp(x - paddle.w / 2, 0, W - paddle.w);
+  });
+  canvas.addEventListener('click', launchBall);
+
+  // Тouch (палец)
+  function touchMove(e) {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const t = e.touches[0];
+    const x = (t.clientX - rect.left) * (W / rect.width);
+    paddle.x = clamp(x - paddle.w / 2, 0, W - paddle.w);
+  }
+  canvas.addEventListener('touchstart', e => { touchMove(e); launchBall(); }, { passive: false });
+  canvas.addEventListener('touchmove', touchMove, { passive: false });
+
+  function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+  // ---------- Логика ----------
+  function launchBall() {
+    if (state.mode !== 'playing' || !ball.stuck) return;
+    ball.stuck = false;
+    const angle = (-Math.PI / 2) + (Math.random() * 0.6 - 0.3);
+    ball.vx = Math.cos(angle) * ball.speed;
+    ball.vy = Math.sin(angle) * ball.speed;
+  }
+
+  function resetBall() {
+    ball.stuck = true;
+    ball.speed = 380;
+    ball.vx = 0;
+    ball.vy = 0;
+  }
+
+  function loseLife() {
+    state.lives--;
+    updateHUD();
+    if (state.lives <= 0) {
+      state.mode = 'over';
+      showOverlay('ИГРА ОКОНЧЕНА', `Ваш счёт: ${state.score}`, 'Заново');
+    } else {
+      resetBall();
+    }
+  }
+
+  function win() {
+    state.mode = 'win';
+    showOverlay('🏆 ПОБЕДА!', `Вы разрушили все кирпичи!<br>Счёт: ${state.score}`, 'Играть ещё');
+  }
+
+  function updateHUD() {
+    scoreEl.textContent = 'Счёт: ' + state.score;
+    livesEl.textContent = 'Жизни: ' + '❤'.repeat(state.lives) + '♡'.repeat(Math.max(0, 3 - state.lives));
+  }
+
+  function showOverlay(title, text, btn) {
+    ovTitle.textContent = title;
+    ovText.innerHTML = text;
+    ovBtn.textContent = btn;
+    overlay.classList.remove('hidden');
+  }
+
+  ovBtn.addEventListener('click', () => {
+    startGame();
+  });
+
+  function startGame() {
+    state.score = 0;
+    state.lives = 3;
+    state.mode = 'playing';
+    buildBricks();
+    resetBall();
+    updateHUD();
+    overlay.classList.add('hidden');
+  }
+
+  function update(dt) {
+    if (state.mode !== 'playing') return;
+
+    // Платформа с клавиатуры
+    if (keys.left)  paddle.x -= paddle.speed * dt;
+    if (keys.right) paddle.x += paddle.speed * dt;
+    paddle.x = clamp(paddle.x, 0, W - paddle.w);
+
+    // Мяч на платформе
+    if (ball.stuck) {
+      ball.x = paddle.x + paddle.w / 2;
+      ball.y = paddle.y - ball.r - 1;
+      return;
+    }
+
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+
+    // Стены
+    if (ball.x - ball.r < 0)      { ball.x = ball.r; ball.vx = Math.abs(ball.vx); }
+    if (ball.x + ball.r > W)      { ball.x = W - ball.r; ball.vx = -Math.abs(ball.vx); }
+    if (ball.y - ball.r < 0)      { ball.y = ball.r; ball.vy = Math.abs(ball.vy); }
+
+    // Низ — потеря мяча
+    if (ball.y - ball.r > H) { loseLife(); return; }
+
+    // Платформа
+    if (ball.vy > 0 &&
+        ball.y + ball.r >= paddle.y &&
+        ball.y + ball.r <= paddle.y + paddle.h + 10 &&
+        ball.x >= paddle.x - ball.r &&
+        ball.x <= paddle.x + paddle.w + ball.r) {
+      // Угол отскока зависит от места попадания
+      const hit = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2); // -1..1
+      const angle = hit * (Math.PI / 3); // до ±60°
+      ball.speed = Math.min(ball.speed + 8, 700);
+      ball.vx = Math.sin(angle) * ball.speed;
+      ball.vy = -Math.cos(angle) * ball.speed;
+      ball.y = paddle.y - ball.r;
+    }
+
+    // Кирпичи
+    for (const b of bricks) {
+      if (!b.alive) continue;
+      if (ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w &&
+          ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h) {
+        b.alive = false;
+        state.score += b.points;
+        updateHUD();
+
+        // Определяем сторону столкновения
+        const overlapL = ball.x + ball.r - b.x;
+        const overlapR = b.x + b.w - (ball.x - ball.r);
+        const overlapT = ball.y + ball.r - b.y;
+        const overlapB = b.y + b.h - (ball.y - ball.r);
+        const minO = Math.min(overlapL, overlapR, overlapT, overlapB);
+        if (minO === overlapL || minO === overlapR) ball.vx = -ball.vx;
+        else ball.vy = -ball.vy;
+
+        if (bricks.every(br => !br.alive)) { win(); }
+        break;
+      }
+    }
+  }
+
+  // ---------- Отрисовка ----------
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Кирпичи
+    for (const b of bricks) {
+      if (!b.alive) continue;
+      ctx.fillStyle = b.color;
+      ctx.shadowColor = b.color;
+      ctx.shadowBlur = 8;
+      ctx.fillRect(b.x, b.y, brick.w, brick.h);
+      ctx.shadowBlur = 0;
+      // блик
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      ctx.fillRect(b.x, b.y, brick.w, 5);
+    }
+
+    // Платформа
+    const grad = ctx.createLinearGradient(paddle.x, paddle.y, paddle.x + paddle.w, paddle.y);
+    grad.addColorStop(0, '#00e5ff');
+    grad.addColorStop(1, '#7c4dff');
+    ctx.fillStyle = grad;
+    ctx.shadowColor = '#00e5ff';
+    ctx.shadowBlur = 15;
+    roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 8);
+    ctx.shadowBlur = 0;
+
+    // Мяч
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.shadowColor = '#fff';
+    ctx.shadowBlur = 15;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Пауза
+    if (state.mode === 'paused') {
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 40px Segoe UI';
+      ctx.textAlign = 'center';
+      ctx.fillText('ПАУЗА (P)', W / 2, H / 2);
+    }
+
+    // Подсказка о запуске
+    if (state.mode === 'playing' && ball.stuck) {
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.font = '18px Segoe UI';
+      ctx.textAlign = 'center';
+      ctx.fillText('Пробел / клик / касание — запустить мяч', W / 2, H / 2 + 60);
+    }
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // ---------- Игровой цикл ----------
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.033);
+    lastTime = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  buildBricks();
+  updateHUD();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
+```
+
+## Что реализовано
+
+| Функция | Описание |
+|---|---|
+| 🧱 **Кирпичи** | 6 рядов × 10 столбцов, разные цвета, верхние ряды дороже |
+| 🏓 **Платформа** | Угол отскока зависит от места попадания (края — острый угол), скорость мяча растёт |
+| ⚽ **Мяч** | Прилипает к платформе перед запуском, физика столкновений со всеми сторонами кирпичей |
+| ❤️ **3 жизни** | Отображаются сердечками, при потере мяча — сброс на платформу |
+| 🏆 **Победа** | Экран победы после разрушения всех кирпичей |
+| 💀 **Проигрыш** | Экран Game Over с итоговым счётом и кнопкой рестарта |
+| 🎮 **Управление** | Стрелки ← →, мышь, тач (палец), Пробел/клик — запуск, **P** — пауза |
+| 📱 **Мобильная версия** | Canvas масштабируется, `touch-action: none` убирает прокрутку |
+
+Просто откройте файл в браузере — никаких зависимостей не нужно. Приятной игры! 🎮

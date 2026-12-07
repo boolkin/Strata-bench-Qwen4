@@ -1,0 +1,415 @@
+# Battle City — Single File Game
+
+Here's a complete Battle City clone in one HTML file. Features: destructible brick walls, steel walls, water, forests, enemy AI with 3 tank types, base defense, lives/score system, progressive stages, sound effects, and full touch controls (D-pad + fire button) for mobile.
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Battle City</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:'Courier New',monospace;
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+  #wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  #hud{color:#fff;font-size:14px;font-weight:bold;letter-spacing:1px;margin-bottom:6px;display:flex;gap:18px;
+    text-shadow:0 0 4px #0f0}
+  #hud .lbl{color:#888}
+  #game{image-rendering:pixelated;image-rendering:crisp-edges;background:#000;border:2px solid #333}
+  #ui{display:none}
+  #dpad{position:fixed;left:14px;bottom:14px;width:156px;height:156px}
+  #dpad button{position:absolute;width:52px;height:52px;font-size:22px;color:#fff;background:rgba(255,255,255,.12);
+    border:2px solid rgba(255,255,255,.35);border-radius:10px;outline:none;padding:0}
+  #dpad button:active{background:rgba(255,255,255,.35)}
+  #b0{left:52px;top:0}#b1{left:104px;top:52px}#b2{left:52px;top:104px}#b3{left:0;top:52px}
+  #fire{position:fixed;right:18px;bottom:30px;width:76px;height:76px;border-radius:50%;font-size:16px;font-weight:bold;
+    color:#fff;background:rgba(255,60,60,.25);border:3px solid rgba(255,80,80,.6);outline:none}
+  #fire:active{background:rgba(255,60,60,.6)}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hud">
+    <span><span class="lbl">SCORE </span><span id="hscore">0</span></span>
+    <span><span class="lbl">LIFE </span><span id="hlives">3</span></span>
+    <span><span class="lbl">ENEMY </span><span id="henemy">0</span></span>
+    <span><span class="lbl">STAGE </span><span id="hstage">1</span></span>
+  </div>
+  <canvas id="game" width="240" height="240"></canvas>
+</div>
+<div id="ui">
+  <div id="dpad">
+    <button id="b0" data-d="0">&#9650;</button>
+    <button id="b1" data-d="1">&#9654;</button>
+    <button id="b2" data-d="2">&#9660;</button>
+    <button id="b3" data-d="3">&#9664;</button>
+  </div>
+  <button id="fire">FIRE</button>
+</div>
+<script>
+"use strict";
+// ---------- constants ----------
+const cvs=document.getElementById('game'),ctx=cvs.getContext('2d');
+const T=16,COLS=15,ROWS=15,W=COLS*T,H=ROWS*T,TS=14;
+const EMPTY=0,BRICK=1,STEEL=2,WATER=3,FOREST=4,BASE=5;
+const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];
+const MAPSTR=[
+"...............",
+".BB.BB.S.BB.BB.",
+".BB.BB.S.BB.BB.",
+".BB.BB...BB.BB.",
+"....S.....S....",
+"BB..BB.S.BB..BB",
+"BB..BB...BB..BB",
+"....BB.W.BB....",
+"SS...BWWWB...SS",
+"....BB.W.BB....",
+".BB.BB...BB.BB.",
+".BB.BB...BB.BB.",
+"......BBB......",
+"......B.B......",
+"......BXB......"];
+const SPAWNS=[[0,0],[7,0],[14,0]];
+const ETYPES=[ // normal, fast, power
+ {spd:30,bspd:95, pts:100,col:'#b8b8b8',tur:'#777'},
+ {spd:58,bspd:110,pts:200,col:'#e8e858',tur:'#a8a828'},
+ {spd:38,bspd:150,pts:300,col:'#e85858',tur:'#a82828'}];
+
+// ---------- state ----------
+let grid=[],baseAlive=true;
+let state='menu',stage=1,score=0,lives=3,hi=0;
+let player=null,enemies=[],bullets=[],effects=[];
+let spawnQueue=[],spawnTimer=0,stageTimer=0,time=0;
+const keys={};let inputStack=[],touchFire=false;
+let spdMul=1,maxActive=4;
+
+// ---------- audio ----------
+let AC=null;
+function sfx(kind){
+  try{
+    AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    if(AC.state==='suspended')AC.resume();
+    const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;
+    o.connect(g);g.connect(AC.destination);
+    if(kind==='shoot'){o.type='square';o.frequency.setValueAtTime(900,t);o.frequency.exponentialRampToValueAtTime(300,t+.08);g.gain.setValueAtTime(.06,t);g.gain.exponentialRampToValueAtTime(.001,t+.08);o.start(t);o.stop(t+.09);}
+    else if(kind==='boom'){o.type='sawtooth';o.frequency.setValueAtTime(220,t);o.frequency.exponentialRampToValueAtTime(40,t+.3);g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+.3);o.start(t);o.stop(t+.32);}
+    else if(kind==='brick'){o.type='square';o.frequency.setValueAtTime(160,t);o.frequency.exponentialRampToValueAtTime(80,t+.06);g.gain.setValueAtTime(.07,t);g.gain.exponentialRampToValueAtTime(.001,t+.06);o.start(t);o.stop(t+.07);}
+    else if(kind==='steel'){o.type='triangle';o.frequency.setValueAtTime(1400,t);g.gain.setValueAtTime(.05,t);g.gain.exponentialRampToValueAtTime(.001,t+.05);o.start(t);o.stop(t+.06);}
+    else if(kind==='base'){o.type='sawtooth';o.frequency.setValueAtTime(300,t);o.frequency.exponentialRampToValueAtTime(30,t+.8);g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+.8);o.start(t);o.stop(t+.85);}
+  }catch(e){}
+}
+
+// ---------- level ----------
+function loadStage(n){
+  grid=MAPSTR.map(r=>[...r].map(c=>c==='B'?BRICK:c==='S'?STEEL:c==='W'?WATER:c==='F'?FOREST:c==='X'?BASE:EMPTY));
+  baseAlive=true;enemies=[];bullets=[];effects=[];
+  spdMul=1+0.07*(n-1);maxActive=Math.min(2+n,5);
+  const total=Math.min(10+(n-1)*2,20);
+  spawnQueue=[];
+  for(let i=0;i<total;i++)spawnQueue.push({type:i%4===3?2:(i%3===1?1:0),s:i%3});
+  spawnTimer=0.5;
+  player=makeTank(4*T+1,14*T+1,0,true,0);
+  player.speed=48;
+  state='stage';stageTimer=1.6;
+  updateHUD();
+}
+function makeTank(x,y,dir,isPlayer,type){
+  return{x,y,dir,isPlayer,type,speed:0,cool:0,alive:true,inv:isPlayer?3:0,aiT:0,
+    shootT:1+Math.random()*2,spawnT:1.2,noMove:0};
+}
+
+// ---------- physics ----------
+function tileAt(px,py){
+  if(px<0||py<0||px>=W||py>=H)return -1;
+  return grid[(py/T)|0][(px/T)|0];
+}
+function overlap(ax,ay,as,bx,by,bs){return ax<bx+bs&&bx<ax+as&&ay<by+bs&&by<ay+as;}
+function canMove(t,nx,ny){
+  const x0=nx,y0=ny,x1=nx+TS,y1=ny+TS;
+  if(x0<0||y0<0||x1>W||y1>H)return false;
+  for(const py of[y0,y1-0.01])for(const px of[x0,x1-0.01]){
+    const g=tileAt(px,py);
+    if(g<0||g===BRICK||g===STEEL||g===WATER)return false;
+  }
+  const others=[];
+  if(!t.isPlayer&&player.alive&&player.spawnT<=0)others.push(player);
+  for(const e of enemies)if(e!==t&&e.alive&&e.spawnT<=0)others.push(e);
+  for(const o of others)if(x0<o.x+TS&&o.x<x1&&y0<o.y+TS&&o.y<y1)return false;
+  return true;
+}
+function tryMove(t,dt){
+  const[dx,dy]=DIRS[t.dir],d=t.speed*dt;
+  if(canMove(t,t.x+dx*d,t.y+dy*d)){t.x+=dx*d;t.y+=dy*d;return true;}
+  return false;
+}
+function fire(t){
+  if(bullets.some(b=>b.owner===t&&!b.dead))return;
+  const[dx,dy]=DIRS[t.dir];
+  const spd=t.isPlayer?150:ETYPES[t.type].bspd*spdMul;
+  bullets.push({x:t.x+TS/2-1.5+dx*9,y:t.y+TS/2-1.5+dy*9,vx:dx*spd,vy:dy*spd,
+    fromPlayer:t.isPlayer,owner:t,dead:false});
+  sfx('shoot');
+}
+function explode(x,y,r,dur){effects.push({x,y,r,t:0,dur:dur||0.35});}
+
+// ---------- AI ----------
+function chooseDir(e){
+  if(Math.random()<0.45){
+    const dx=7*T+8-(e.x+7),dy=14*T+8-(e.y+7);
+    if(Math.abs(dx)>Math.abs(dy))e.dir=dx>0?1:3;else e.dir=dy>0?2:0;
+  }else e.dir=(Math.random()*4)|0;
+}
+
+// ---------- update ----------
+function updateTank(t,dt){
+  if(t.spawnT>0){t.spawnT-=dt;return;}
+  t.cool-=dt;
+  if(t.isPlayer){
+    const d=inputStack.length?inputStack[inputStack.length-1]:null;
+    if(d!=null){t.dir=d;if(tryMove(t,dt)){} }
+    if((keys[' ']||keys['Spacebar']||touchFire)&&t.cool<=0){fire(t);t.cool=0.25;}
+    if(t.inv>0)t.inv-=dt;
+  }else{
+    t.aiT-=dt;t.shootT-=dt;
+    if(t.aiT<=0){chooseDir(t);t.aiT=0.6+Math.random()*1.5;}
+    if(t.shootT<=0&&Math.random()<0.8){fire(t);t.shootT=1+Math.random()*2.2;}
+    if(!tryMove(t,dt)){t.noMove+=dt;if(t.noMove>0.5){chooseDir(t);t.aiT=0.5;t.noMove=0;}}
+    else t.noMove=0;
+  }
+}
+function killPlayer(){
+  explode(player.x+7,player.y+7,16,0.5);sfx('boom');
+  lives--;updateHUD();
+  if(lives>0){player.x=4*T+1;player.y=14*T+1;player.dir=0;player.spawnT=1.2;player.inv=3;}
+  else gameOver();
+}
+function gameOver(){
+  state='over';hi=Math.max(hi,score);sfx('base');updateHUD();
+}
+function updateBullets(dt){
+  for(const b of bullets){
+    b.x+=b.vx*dt;b.y+=b.vy*dt;
+    if(b.x<-3||b.y<-3||b.x>W||b.y>H){b.dead=true;continue;}
+    const tx=((b.x+1.5)/T)|0,ty=((b.y+1.5)/T)|0,g=grid[ty][tx];
+    if(g===BRICK){grid[ty][tx]=EMPTY;b.dead=true;explode(b.x+1.5,b.y+1.5,7,0.25);sfx('brick');}
+    else if(g===STEEL){b.dead=true;explode(b.x+1.5,b.y+1.5,5,0.2);sfx('steel');}
+    else if(g===BASE){b.dead=true;explode(b.x+1.5,b.y+1.5,20,0.7);
+      if(!b.fromPlayer){baseAlive=false;gameOver();}else sfx('steel');}
+    if(b.dead)continue;
+    for(const o of bullets)
+      if(o!==b&&!o.dead&&o.fromPlayer!==b.fromPlayer&&Math.abs(o.x-b.x)<5&&Math.abs(o.y-b.y)<5){o.dead=b.dead=true;}
+    if(b.dead)continue;
+    if(!b.fromPlayer&&player.alive&&player.spawnT<=0&&player.inv<=0&&overlap(b.x,b.y,3,player.x,player.y,TS)){
+      b.dead=true;killPlayer();
+    }
+    if(b.fromPlayer)for(const e of enemies)
+      if(e.alive&&e.spawnT<=0&&overlap(b.x,b.y,3,e.x,e.y,TS)){
+        b.dead=true;e.alive=false;score+=ETYPES[e.type].pts;
+        explode(e.x+7,e.y+7,15,0.45);sfx('boom');updateHUD();
+      }
+  }
+  bullets=bullets.filter(b=>!b.dead);
+}
+function update(dt){
+  time+=dt;
+  if(state==='stage'){stageTimer-=dt;if(stageTimer<=0)state='play';return;}
+  if(state!=='play')return;
+  // spawn enemies
+  spawnTimer-=dt;
+  if(spawnTimer<=0&&spawnQueue.length&&enemies.filter(e=>e.alive).length<maxActive){
+    const s=spawnQueue.shift(),[c,r]=SPAWNS[s.s];
+    const e=makeTank(c*T+1,r*T+1,2,false,s.type);
+    e.speed=ETYPES[s.type].spd*spdMul;
+    enemies.push(e);spawnTimer=3;updateHUD();
+  }
+  if(player.alive)updateTank(player,dt);
+  for(const e of enemies)if(e.alive)updateTank(e,dt);
+  updateBullets(dt);
+  for(const f of effects)f.t+=dt;
+  effects=effects.filter(f=>f.t<f.dur);
+  // stage clear
+  if(!spawnQueue.length&&!enemies.some(e=>e.alive)){stage++;loadStage(stage);}
+}
+
+// ---------- draw ----------
+function drawTile(g,x,y){
+  if(g===BRICK){
+    ctx.fillStyle='#9c3b20';ctx.fillRect(x,y,T,T);
+    ctx.fillStyle='#5e2010';
+    ctx.fillRect(x,y+7,T,2);ctx.fillRect(x+7,y,2,7);ctx.fillRect(x+3,y+9,2,7);ctx.fillRect(x+11,y+9,2,7);
+  }else if(g===STEEL){
+    ctx.fillStyle='#9a9a9a';ctx.fillRect(x,y,T,T);
+    ctx.fillStyle='#d8d8d8';ctx.fillRect(x+2,y+2,5,5);ctx.fillRect(x+9,y+9,5,5);
+    ctx.fillStyle='#5a5a5a';ctx.fillRect(x+9,y+2,5,5);ctx.fillRect(x+2,y+9,5,5);
+  }else if(g===WATER){
+    ctx.fillStyle='#1a3c8c';ctx.fillRect(x,y,T,T);
+    ctx.fillStyle='#3a6cd8';
+    const ph=Math.floor(time*2+x*0.7+y*0.5)%2;
+    ctx.fillRect(x+2,y+3+ph*2,5,2);ctx.fillRect(x+9,y+9-ph*2,5,2);
+  }else if(g===FOREST){
+    ctx.fillStyle='#0a4a0a';ctx.fillRect(x,y,T,T);
+    ctx.fillStyle='#1a8a1a';
+    ctx.fillRect(x+1,y+1,6,6);ctx.fillRect(x+9,y+1,6,6);ctx.fillRect(x+1,y+9,6,6);ctx.fillRect(x+9,y+9,6,6);
+    ctx.fillStyle='#2ab82a';ctx.fillRect(x+3,y+3,2,2);ctx.fillRect(x+11,y+11,2,2);
+  }
+}
+function drawBase(){
+  const x=7*T,y=14*T;
+  if(baseAlive){
+    ctx.fillStyle='#c8a018';
+    ctx.beginPath();ctx.moveTo(x+8,y+1);ctx.lineTo(x+14,y+12);ctx.lineTo(x+8,y+8);ctx.lineTo(x+2,y+12);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#8a6a10';ctx.fillRect(x+4,y+12,8,3);
+    ctx.fillStyle='#fff';ctx.fillRect(x+7,y+3,2,2);
+  }else{
+    ctx.fillStyle='#4a4a4a';ctx.fillRect(x+3,y+7,10,8);
+    ctx.fillStyle='#222';ctx.fillRect(x+5,y+9,3,3);ctx.fillRect(x+9,y+11,2,2);
+  }
+}
+function drawTank(t){
+  if(t.spawnT>0){ // spawn shimmer
+    const f=Math.floor(t.spawnT*12)%2;
+    ctx.strokeStyle=f?'#8ff':'#ff8';ctx.lineWidth=1.5;
+    const cx=t.x+7,cy=t.y+7,r=3+((t.spawnT*6)%1)*5;
+    ctx.beginPath();ctx.moveTo(cx-r,cy);ctx.lineTo(cx+r,cy);ctx.moveTo(cx,cy-r);ctx.lineTo(cx,cy+r);ctx.stroke();
+    return;
+  }
+  if(t.isPlayer&&t.inv>0&&Math.floor(t.inv*12)%2)return; // blink
+  const col=t.isPlayer?'#3ec83e':ETYPES[t.type].col;
+  const tur=t.isPlayer?'#1a7a1a':ETYPES[t.type].tur;
+  ctx.save();ctx.translate(t.x+7,t.y+7);ctx.rotate(t.dir*Math.PI/2);
+  ctx.fillStyle=col;
+  ctx.fillRect(-7,-7,3,14);ctx.fillRect(4,-7,3,14);
+  ctx.fillStyle=tur;
+  for(let i=-6;i<7;i+=4){ctx.fillRect(-7,i,3,2);ctx.fillRect(4,i,3,2);}
+  ctx.fillStyle=col;ctx.fillRect(-4,-5,8,10);
+  ctx.fillStyle=tur;ctx.fillRect(-1,-8,2,9);
+  ctx.restore();
+}
+function draw(){
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const g=grid[r][c];
+    if(g!==EMPTY&&g!==FOREST)drawTile(g,c*T,r*T);
+  }
+  drawBase();
+  for(const e of enemies)if(e.alive)drawTank(e);
+  if(player.alive)drawTank(player);
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)
+    if(grid[r][c]===FOREST)drawTile(FOREST,c*T,r*T);
+  ctx.fillStyle='#ffdd66';
+  for(const b of bullets)ctx.fillRect(b.x,b.y,3,3);
+  for(const f of effects){
+    const p=f.t/f.dur;
+    ctx.globalAlpha=1-p;
+    ctx.fillStyle='#ff8800';ctx.beginPath();ctx.arc(f.x,f.y,f.r*p,0,7);ctx.fill();
+    ctx.fillStyle='#ffee88';ctx.beginPath();ctx.arc(f.x,f.y,f.r*p*0.5,0,7);ctx.fill();
+    ctx.globalAlpha=1;
+  }
+  // overlays
+  ctx.textAlign='center';
+  if(state==='menu'){
+    ctx.fillStyle='rgba(0,0,0,.75)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#e8b830';ctx.font='bold 16px monospace';ctx.fillText('BATTLE CITY',W/2,80);
+    ctx.fillStyle='#fff';ctx.font='8px monospace';
+    ctx.fillText('ARROWS / WASD + SPACE',W/2,115);
+    ctx.fillText('OR TOUCH CONTROLS',W/2,128);
+    if(Math.floor(time*2)%2){ctx.fillStyle='#8f8';ctx.fillText('PRESS ENTER OR TAP',W/2,160);}
+    ctx.fillStyle='#888';ctx.fillText('HI-SCORE '+hi,W/2,190);
+  }else if(state==='stage'){
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(W/2-40,H/2-10,80,20);
+    ctx.fillStyle='#fff';ctx.font='bold 10px monospace';ctx.fillText('STAGE '+stage,W/2,H/2+4);
+  }else if(state==='over'){
+    ctx.fillStyle='rgba(0,0,0,.75)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#e83030';ctx.font='bold 14px monospace';ctx.fillText('GAME OVER',W/2,100);
+    ctx.fillStyle='#fff';ctx.font='9px monospace';
+    ctx.fillText('SCORE '+score,W/2,125);
+    if(Math.floor(time*2)%2){ctx.fillStyle='#8f8';ctx.fillText('TAP OR PRESS ENTER',W/2,155);}
+  }
+}
+function updateHUD(){
+  document.getElementById('hscore').textContent=score;
+  document.getElementById('hlives').textContent=Math.max(lives,0);
+  document.getElementById('henemy').textContent=spawnQueue.length+enemies.filter(e=>e.alive).length;
+  document.getElementById('hstage').textContent=stage;
+}
+
+// ---------- input ----------
+function keyDir(k){
+  if(k==='ArrowUp'||k==='w'||k==='W')return 0;
+  if(k==='ArrowRight'||k==='d'||k==='D')return 1;
+  if(k==='ArrowDown'||k==='s'||k==='S')return 2;
+  if(k==='ArrowLeft'||k==='a'||k==='A')return 3;
+  return null;
+}
+function startOrRestart(){
+  if(state==='menu'||state==='over'){score=0;lives=3;stage=1;loadStage(1);sfx('shoot');}
+}
+addEventListener('keydown',e=>{
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
+  keys[e.key]=true;
+  const d=keyDir(e.key);
+  if(d!=null&&!inputStack.includes(d))inputStack.push(d);
+  if(e.key==='Enter')startOrRestart();
+});
+addEventListener('keyup',e=>{
+  keys[e.key]=false;
+  const d=keyDir(e.key);
+  if(d!=null)inputStack=inputStack.filter(x=>x!==d);
+});
+// touch
+const isTouch=('ontouchstart'in window)||navigator.maxTouchPoints>0;
+if(isTouch)document.getElementById('ui').style.display='block';
+document.querySelectorAll('#dpad button').forEach(btn=>{
+  const d=+btn.dataset.d;
+  const press=ev=>{ev.preventDefault();if(!inputStack.includes(d))inputStack.push(d);};
+  const release=ev=>{ev.preventDefault();inputStack=inputStack.filter(x=>x!==d);};
+  btn.addEventListener('pointerdown',press);
+  btn.addEventListener('pointerup',release);
+  btn.addEventListener('pointercancel',release);
+  btn.addEventListener('pointerleave',release);
+  btn.addEventListener('contextmenu',e=>e.preventDefault());
+});
+const fireBtn=document.getElementById('fire');
+fireBtn.addEventListener('pointerdown',e=>{e.preventDefault();touchFire=true;});
+['pointerup','pointercancel','pointerleave'].forEach(ev=>fireBtn.addEventListener(ev,e=>{e.preventDefault();touchFire=false;}));
+cvs.addEventListener('pointerdown',()=>{sfx('shoot');startOrRestart();});
+
+// ---------- resize & loop ----------
+function resize(){
+  const hudH=document.getElementById('hud').offsetHeight+10;
+  const s=Math.min(innerWidth/W,(innerHeight-hudH-8)/H);
+  cvs.style.width=Math.floor(W*s)+'px';
+  cvs.style.height=Math.floor(H*s)+'px';
+}
+addEventListener('resize',resize);resize();
+
+let last=performance.now();
+function loop(now){
+  const dt=Math.min((now-last)/1000,0.05);last=now;
+  update(dt);draw();
+  requestAnimationFrame(loop);
+}
+updateHUD();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
+```
+
+## How to Play
+
+**Desktop:** Arrow keys or WASD to move, Space to fire, Enter to start/restart.
+
+**Mobile:** On-screen D-pad (bottom-left) and FIRE button (bottom-right), with multi-touch support.
+
+## Features
+
+- 🧱 **Terrain**: destructible bricks, indestructible steel, water (blocks tanks), forests (hides tanks)
+- 🦅 **Base defense**: protect your eagle — if it's destroyed, it's game over
+- 👾 **3 enemy types**: normal (gray), fast (yellow), heavy (red) with different speeds/firepower
+- 📈 **Progressive stages**: more enemies, faster AI, up to 5 simultaneous on screen
+- 💥 **Details**: bullet-vs-bullet cancellation, spawn shimmer, invincibility blink on respawn, explosion effects, retro sound effects via WebAudio
+- 📱 **Responsive**: canvas scales to any screen with crisp pixelated rendering
+
+Just save it as `battlecity.html` and open in any browser — no dependencies needed.

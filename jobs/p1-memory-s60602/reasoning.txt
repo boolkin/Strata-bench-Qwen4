@@ -1,0 +1,174 @@
+The user wants a memory game in a single HTML page, with 4x4 cards, 8 pairs using simple symbols, click to flip, move counter and timer, win condition, mobile-responsive, minimal code (about 150 lines), no minification, but visually clean and modern. The user is writing in Russian, so I should respond in Russian, and the UI text should probably be in Russian too.
+
+Let me write a compact but polished single-file game.
+
+Main features:
+- 4x4 grid
+- 8 pairs of emoji symbols
+- Click to flip (max 2 cards)
+- Move counter
+- Timer (starts on first flip)
+- Win detection + restart button
+- Responsive (max-width, aspect-ratio)
+- Modern look: gradients, rounded corners, maybe a flip animation too
+
+Let me write it compactly.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+  * { margin:0; box-sizing:border-box; }
+  body {
+    font-family: system-ui, sans-serif;
+    background: linear-gradient(135deg,#1e1e2f,#2d2d44);
+    color:#fff; min-height:100vh;
+    display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:16px; padding:16px;
+  }
+  h1 { font-size:1.5rem; font-weight:600; }
+  .stats { display:flex; gap:24px; font-size:1rem; opacity:.9; }
+  .board {
+    display:grid; grid-template-columns:repeat(4,1fr);
+    gap:10px; width:min(90vw, 400px);
+  }
+  .card {
+    aspect-ratio:1; perspective:600px; cursor:pointer;
+    background:none; border:none; padding:0;
+  }
+  .inner {
+    position:relative; width:100%; height:100%;
+    transform-style:preserve-3d; transition:transform .4s;
+  }
+  .card.flipped .inner { transform:rotateY(180deg); }
+  .face {
+    position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    font-size:clamp(1.5rem, 8vw, 2.5rem);
+    border-radius:12px; backface-visibility:hidden;
+  }
+  .back {
+    background:linear-gradient(135deg,#6c5ce7,#a29bfe);
+  }
+  .front {
+    background:#fff; color:#333; transform:rotateY(180deg);
+  }
+  .card.matched { pointer-events:none; }
+  .card.matched .front { background:#00b894; }
+  button.restart {
+    padding:10px 24px; border:none; border-radius:10px;
+    background:#6c5ce7; color:#fff; font-size:1rem; cursor:pointer;
+  }
+  button.restart:hover { background:#5a4bd1; }
+</style>
+</head>
+<body>
+<h1>🃏 Мемори</h1>
+<div class="stats">
+  <span>Ходы: <b id="moves">0</b></span>
+  <span>Время: <b id="time">0:00</b></span>
+</div>
+<div class="board" id="board"></div>
+<button class="restart" onclick="init()">Заново</button>
+<p id="win" hidden>🎉 Победа!</p>
+<script>
+const symbols = ['🍎','🍋','🍇','🍒','🌟','⚡','🎵','❤️'];
+let first=null, lock=false, moves=0, time=0, timer=null, matched=0;
+
+function init(){
+  clearInterval(timer); timer=null; time=0; moves=0; matched=0;
+  first=null; lock=false;
+  document.getElementById('moves').textContent=0;
+  document.getElementById('time').textContent='0:00';
+  document.getElementById('win').hidden=true;
+  const deck=[...symbols,...symbols].sort(()=>Math.random()-.5);
+  const board=document.getElementById('board');
+  board.innerHTML='';
+  deck.forEach(s=>{
+    const card=document.createElement('button');
+    card.className='card';
+    card.innerHTML=`<div class="inner"><div class="face back"></div><div class="face front">${s}</div></div>`;
+    card.onclick=()=>flip(card,s);
+    board.appendChild(card);
+  });
+}
+
+function flip(card,s){
+  if(lock||card.classList.contains('flipped'))return;
+  if(!timer){timer=setInterval(tick,1000);}
+  card.classList.add('flipped');
+  if(!first){first={card,s};return;}
+  moves++;
+  document.getElementById('moves').textContent=moves;
+  if(s===first.s){
+    card.classList.add('matched');
+    first.card.classList.add('matched');
+    first=null;
+    if(++matched===8) win();
+  }else{
+    lock=true;
+    const a=first.card;
+    setTimeout(()=>{
+      a.classList.remove('flipped');
+      card.classList.remove('flipped');
+      first=null; lock=false;
+    },800);
+  }
+}
+
+function tick(){
+  time++;
+  const m=Math.floor(time/60), sec=time%60;
+  document.getElementById('time').textContent=m+':'+String(sec).padStart(2,'0');
+}
+
+function win(){
+  clearInterval(timer);
+  document.getElementById('win').hidden=false;
+}
+
+init();
+</script>
+</body>
+</html>
+```
+
+Let me roughly count the lines — probably around 120 lines. Good, under 150.
+
+A few improvements:
+- A slight animation for matched cards would be nice but adds lines. Could add a simple scale pulse.
+- The win message could be more prominent — display moves and time. Keep it simple.
+- Emoji rendering is fine.
+
+Let me check: card is a button with perspective. Inner rotates. backface-visibility hidden on both faces. Front is pre-rotated 180 degrees. Works.
+
+One issue: `.card` button — default button styling is reset with background:none, border:none, padding:0. Good.
+
+Mobile: board width min(90vw, 400px), aspect-ratio 1 for cards. Font size is clamp. Good.
+
+Timer starts on first flip — good.
+
+Lock prevents more than 2 cards being flipped.
+
+Matched cards: pointer-events none, green front.
+
+Maybe I could add a small "pop" animation on match:
+
+```css
+.card.matched .inner { animation:pop .3s; }
+@keyframes pop { 50% { transform:rotateY(180deg) scale(1.1); } }
+```
+
+That's just 2 lines and adds polish. Worth it.
+
+Win text: could include stats. Keep it simple: "🎉 Победа! Ходы: X, Время: Y" — but that requires JS to set. Just show a static message; the stats are already displayed at the top. Actually a slightly better version: show a win banner. Keep it simple.
+
+The response should be in Russian, with the code and a brief explanation of features. Keep the explanation short since the code is the main deliverable.
+
+Line count check: aiming for under 150 lines. The draft is around 120 lines. No problem.
+
+Formatting: single code block, followed by a brief bullet list of features/how it works. Minimal prose.

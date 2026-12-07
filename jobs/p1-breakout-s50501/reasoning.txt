@@ -1,0 +1,40 @@
+The user is saying the ball passes through the blocks. Problem: the ball's speed is at most 9, the block height is 22, and the ball's radius is 8 — actually, with a speed of 9, the ball moves 9px per frame, and the block height is 22px, so tunneling shouldn't happen... but the collision detection uses the closest point on the block to the ball's center. If the ball's center passes through... actually, the real bug is: the collision detection checks the distance from the ball's center to the closest point, but if the ball is moving fast, it could skip over. Also, the bounce logic is broken: `if (Math.abs(dx) > Math.abs(dy)) ball.dx = -ball.dx; else ball.dy = -ball.dy;` — this is fine. But the main issue is: the ball can pass through because the collision check only happens once per frame, and the ball's speed is... actually, the more likely bug is: the ball's speed increases, but the collision detection uses the ball's center; if the ball's center is inside the block, dx=dy=0, distance 0 <= r², so it should still collide. Hmm.
+
+Wait — the real bug: the ball's speed is 5, but the block height is 22, so it shouldn't be able to pass through. But the user says it does pass through. Maybe the problem is: after the paddle bounce, the ball's dy is... actually, the bug might be in the collision detection: `const cx = Math.max(b.x, Math.min(ball.x, b.x + b.w));` — this is correct. Hmm.
+
+Maybe the problem is: the ball's speed increases by 0.05 per hit, up to a max of 9. Even so, it shouldn't be able to pass through a block of height 22. But maybe the user is experiencing tunneling due to frame drops. The best fix: use substeps (multiple collision iterations per frame) and proper axis-based resolution.
+
+Rewrite the collision detection with substeps: move the ball in small increments (e.g., split into steps of at most r/2), check collisions at each step, and resolve by determining which side was penetrated using the overlap amount.
+
+Implement a robust fix: split the movement into substeps, and for each block collision, compute the penetration depth on each axis and reflect on the axis with the smaller penetration.
+
+Return the complete HTML with the fixed update logic. Keep everything else as is.
+
+Let me write the fixed collision detection:
+
+```js
+function stepBall() {
+  const steps = Math.ceil(Math.hypot(ball.dx, ball.dy) / (ball.r / 2));
+  const sx = ball.dx / steps, sy = ball.dy / steps;
+  for (let s = 0; s < steps; s++) {
+    ball.x += sx; ball.y += sy;
+    // walls...
+    // paddle...
+    // bricks: check collision, resolve
+  }
+}
+```
+
+Block resolution: compute the overlap:
+```js
+const overlapX = (ball.r + b.w/2) - Math.abs(ball.x - (b.x + b.w/2));
+const overlapY = (ball.r + b.h/2) - Math.abs(ball.y - (b.y + b.h/2));
+if (overlapX > 0 && overlapY > 0) {
+  b.alive = false; score += b.points;
+  if (overlapX < overlapY) { ball.dx = -ball.dx; ball.x += ... } else { ball.dy = -ball.dy; ball.y += ... }
+}
+```
+
+Also, handle the speed increase after the loop. Keep it simple.
+
+Write the complete file.

@@ -1,0 +1,416 @@
+# Mastermind — один файл (HTML + CSS + JS)
+
+Ниже — полностью готовый файл. Сохраните его как `mastermind.html` и откройте в браузере (локально, без сервера).
+
+**Как устроена верстка:**
+- `.app` — колонка на всю высоту экрана (`100dvh`), три блока сверху вниз: **игровое поле → текущая попытка → панель управления**, и в самом низу кнопка «Новая игра».
+- Игровое поле `.board` — прокручиваемый блок с «спейтером» (`flex: 1`), который толкает все строки попыток к нижнему краю: последняя попытка всегда «прилипает» к низу поля, а номера растут сверху вниз (1-ая вверху, последняя внизу).
+- Панель: палитра из 6 кругов (сетка 3×2, то есть 3+3 в две строки) + справа колонка из двух кнопок («Проверить» / «Убрать») друг под другом.
+- Клик по кругу добавляет цвет в текущую попытку последовательно (1-й → 1-я позиция, 2-й → 2-ая и т.д.), «Убрать» removes последний цвет, «Проверить» переносит序列 в историю с чёрными/белыми кружками и очищает текущую попытку.
+- При победе — модальное сообщение с числом попыток и показом правильной комбинации.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mastermind — угадай комбинацию</title>
+<style>
+/* ---------- базовые переменные и адаптивность ---------- */
+:root{
+  --bg:#e9edf4;
+  --panel:#ffffff;
+  --ink:#2b3440;
+  --muted:#6b7a86;
+  --accent:#3b6ef5;
+  --peg:clamp(14px, 4.5vw, 28px);   /* размер кружков в истории */
+  --slot:clamp(22px, 7vw, 38px);    /* размер слотов в текущей попытке */
+  --color:clamp(38px, 10vw, 64px);  /* размер кругов в палитре */
+}
+*, *::before, *::after{ box-sizing:border-box; }
+html, body{ height:100%; }
+body{
+  margin:0;
+  font-family:system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background:var(--bg);
+  color:var(--ink);
+  -webkit-tap-highlight-color:transparent;
+}
+
+/* ---------- каркас: колонка на всю высоту ---------- */
+.app{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  width:100%;
+  max-width:520px;
+  margin:0 auto;
+  height:100vh;            /* fallback */
+  height:100dvh;           /* современный блок для мобильных */
+  padding:10px;
+  padding-bottom:calc(10px + env(safe-area-inset-bottom));
+}
+
+/* ---------- заголовок ---------- */
+.top{ display:flex; justify-content:space-between; align-items:center; }
+.top h1{ margin:0; font-size:clamp(18px,5vw,24px); }
+.counter{ font-size:13px; color:var(--muted); }
+
+/* ---------- игровое поле (история попыток) ---------- */
+.board{
+  flex:1 1 auto;
+  min-height:0;                 /* обязательно для прокрутки внутри flex */
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  background:var(--panel);
+  border-radius:14px;
+  padding:12px;
+  box-shadow:0 2px 10px rgba(20,25,32,.12);
+}
+/* спейтер толкает строки к нижнему краю поля */
+.spacer{ flex:1 1 auto; min-height:0; }
+.rows{ display:flex; flex-direction:column; gap:8px; }
+
+/* строка попытки: номер + цвета + результат */
+.row{ display:flex; align-items:center; gap:8px; }
+.num{ flex:0 0 26px; text-align:center; font-weight:700; color:var(--muted); }
+.pegs, .res{ display:flex; gap:6px; flex:1 1 auto; }
+.peg{ flex:0 0 var(--peg); width:var(--peg); height:var(--peg); border-radius:50%; }
+.peg.black{ background:#111; }
+.peg.white{ background:#fff; border:2px solid #111; }
+
+/* ---------- блок текущей попытки ---------- */
+.current{
+  background:var(--panel);
+  border-radius:14px;
+  padding:12px;
+  box-shadow:0 2px 10px rgba(20,25,32,.12);
+}
+.slots{ display:flex; justify-content:center; gap:10px; }
+.slot{ width:var(--slot); height:var(--slot); border-radius:50%; }
+.slot.empty{ background:#f2f4f8; border:2px dashed #b0b8c2; }
+.status{ margin-top:8px; text-align:center; font-size:13px; color:var(--muted); }
+
+/* ---------- панель управления ---------- */
+.panel{ display:flex; gap:12px; align-items:stretch; }
+.palette{ flex:1 1 auto; display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+.color{
+  width:100%;
+  aspect-ratio:1/1;             /* круг 3+3 в две строки */
+  border:none;
+  border-radius:50%;
+  cursor:pointer;
+  box-shadow:0 1px 4px rgba(20,25,32,.25);
+}
+.actions{ flex:0 0 auto; display:flex; flex-direction:column; gap:8px; width:clamp(110px,28vw,160px); }
+.btn{
+  width:100%;
+  padding:12px 14px;
+  border:none;
+  border-radius:10px;
+  font-size:15px;
+  font-weight:600;
+  background:var(--accent);
+  color:#fff;
+  cursor:pointer;
+}
+.btn.ghost{ background:var(--panel); color:var(--ink); border:1px solid #c6cbd3; }
+.btn:disabled{ opacity:.45; cursor:not-allowed; }
+
+/* ---------- кнопка «Новая игра» в самом низу ---------- */
+.wide{ width:100%; }
+
+/* ---------- модальное сообщение о победе ---------- */
+.modal{
+  position:fixed; inset:0;
+  display:flex; align-items:center; justify-content:center;
+  background:rgba(20,25,32,.55);
+  opacity:0; visibility:hidden;
+  transition:opacity .25s;
+}
+.modal.show{ opacity:1; visibility:visible; }
+.card{ background:var(--panel); border-radius:16px; padding:20px; width:min(90%,380px); text-align:center; }
+.modal-title{ font-size:20px; font-weight:700; }
+.modal-text{ margin:10px 0; font-size:15px; }
+.modal-pegs{ display:flex; justify-content:center; gap:8px; margin:12px 0; }
+
+/* ---------- узкие экраны ---------- */
+@media (max-width:380px){
+  :root{ --peg:14px; --slot:20px; --color:34px; }
+  .row{ gap:6px; }
+  .pegs, .res{ gap:4px; }
+}
+/* ---------- широкие экраны ---------- */
+@media (min-width:700px){
+  .app{ max-width:600px; }
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- заголовок -->
+  <div class="top">
+    <h1>Mastermind</h1>
+    <div class="counter" id="moves">Попыток: 0</div>
+  </div>
+
+  <!-- игровое поле: история попыток, выравнивание по низу -->
+  <div class="board" id="history">
+    <div class="spacer"></div>
+    <div class="rows" id="rows"></div>
+  </div>
+
+  <!-- блок текущей попытки -->
+  <div class="current" id="current">
+    <div class="slots" id="slots"></div>
+    <div class="status" id="status">Выберите 4 цвета из палитры</div>
+  </div>
+
+  <!-- панель управления: палитра + две кнопки друг под другом -->
+  <div class="panel">
+    <div class="palette" id="palette"></div>
+    <div class="actions">
+      <button class="btn" id="check">Проверить</button>
+      <button class="btn ghost" id="remove">Убрать</button>
+    </div>
+  </div>
+
+  <!-- в самом низу: кнопка «Новая игра» -->
+  <button class="btn wide" id="newGame">Новая игра</button>
+
+</div>
+
+<!-- сообщение при угадывании: число попыток + правильная комбинация -->
+<div class="modal" id="modal">
+  <div class="card">
+    <div class="modal-title" id="modalTitle"></div>
+    <div class="modal-text" id="modalText"></div>
+    <div class="modal-pegs" id="modalPegs"></div>
+    <button class="btn wide" id="modalNew">Новая игра</button>
+  </div>
+</div>
+
+<script>
+/* ---------- цвета палитры (6 кругов) ---------- */
+const COLORS = [
+  { name:'Красный',    color:'#e74c3c' },
+  { name:'Синий',      color:'#3498db' },
+  { name:'Зелёный',    color:'#2ecc71' },
+  { name:'Жёлтый',     color:'#f1c40e' },
+  { name:'Фиолетовый', color:'#9b59b6' },
+  { name:'Оранжевый',  color:'#e67e22' }
+];
+const TOTAL = 4;                 // длина последовательности
+
+let secret = [];                 // правильная комбинация
+let guess  = [];                 // текущая попытка
+let tries  = [];                 // история попыток
+let moves  = 0;                  // счётчик попыток
+
+/* ---------- ссылки на DOM ---------- */
+const palette   = document.getElementById('palette');
+const slots     = document.getElementById('slots');
+const rows      = document.getElementById('rows');
+const statusEl  = document.getElementById('status');
+const movesEl   = document.getElementById('moves');
+const checkBtn  = document.getElementById('check');
+const removeBtn = document.getElementById('remove');
+const newBtn    = document.getElementById('newGame');
+const modal     = document.getElementById('modal');
+const modalTitle= document.getElementById('modalTitle');
+const modalText = document.getElementById('modalText');
+const modalPegs = document.getElementById('modalPegs');
+const modalNew  = document.getElementById('modalNew');
+const board     = document.getElementById('history');
+
+/* ---------- построение палитры: 6 кругов, 3+3 в две строки ---------- */
+COLORS.forEach((c, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'color';
+  b.style.background = c.color;
+  b.setAttribute('aria-label', c.name);
+  b.addEventListener('click', () => pick(i));
+  palette.appendChild(b);
+});
+
+/* ---------- клик по кругу: добавляет цвет в текущую попытку ---------- */
+function pick(i){
+  if (guess.length >= TOTAL){
+    setStatus('Все 4 цвета выбраны — нажмите «Проверить»');
+    return;
+  }
+  guess.push(i);                       // цвет встает на следующую позицию
+  render();
+  setStatus(`Выбено ${guess.length} из ${TOTAL} цветов`);
+}
+
+/* ---------- «Убрать»: removes последний добавленный цвет ---------- */
+function removeLast(){
+  if (!guess.length){
+    setStatus('В текущей попытке нет цветов');
+    return;
+  }
+  guess.pop();                         // убирается последний цвет
+  render();
+  setStatus(`Выбено ${guess.length} из ${TOTAL} цветов`);
+}
+
+/* ---------- «Проверить»: переносит序列 в историю и очищает текущую попытку ---------- */
+function check(){
+  if (guess.length !== TOTAL){
+    setStatus('Соберите все 4 цвета, потом «Проверить»');
+    return;
+  }
+  const r = evaluate(secret, guess);
+  tries.push({ guess: guess.slice(), exact:r.exact, wrong:r.wrong });
+  moves++;
+  guess = [];                          // поле текущей попытки очищается
+  render();
+  if (r.exact === TOTAL){
+    finish();                          // победа: сообщение + правильная комбинация
+  } else {
+    setStatus(`Попытка №${moves}: точных ${r.exact}, «есть, но не на месте» ${r.wrong}`);
+  }
+}
+
+/* ---------- подсчёт результата: чёрные (точное место) и белые (цвет есть, но не на месте) ---------- */
+function evaluate(secretArr, guessArr){
+  let exact = 0;
+  for (let i=0; i<TOTAL; i++) if (guessArr[i] === secretArr[i]) exact++;
+  const sCount = {}, gCount = {};
+  secretArr.forEach(c => sCount[c] = (sCount[c]||0)+1);
+  guessArr.forEach(c => gCount[c] = (gCount[c]||0)+1);
+  let total = 0;
+  for (const key in sCount) total += Math.min(sCount[key], gCount[key]||0);
+  return { exact, wrong: total - exact };
+}
+
+/* ---------- отрисовка: слоты текущей попытки, строки истории, счётчик ---------- */
+function render(){
+  movesEl.textContent = 'Попыток: ' + moves;
+  renderSlots();
+  renderTries();
+  scrollBoard();                       // прокрутка к нижнему краю поля
+}
+
+function renderSlots(){
+  slots.innerHTML = '';
+  for (let i=0; i<TOTAL; i++){
+    const s = document.createElement('div');
+    s.className = 'slot' + (i < guess.length ? ' filled' : ' empty');
+    if (i < guess.length) s.style.background = COLORS[guess[i]].color;
+    slots.appendChild(s);
+  }
+  checkBtn.disabled  = guess.length < TOTAL;
+  removeBtn.disabled = guess.length === 0;
+}
+
+/* строки попыток: номер сверху вниз, последняя внизу */
+function renderTries(){
+  rows.innerHTML = '';
+  tries.forEach((t, i) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+
+    const num = document.createElement('span');
+    num.className = 'num';
+    num.textContent = i + 1;
+    row.appendChild(num);
+
+    const pegs = document.createElement('div');
+    pegs.className = 'pegs';
+    t.guess.forEach(g => {
+      const p = document.createElement('div');
+      p.className = 'peg';
+      p.style.background = COLORS[g].color;
+      pegs.appendChild(p);
+    });
+    row.appendChild(pegs);
+
+    const res = document.createElement('div');
+    res.className = 'res';
+    for (let k=0; k<t.exact; k++){ const p=document.createElement('div'); p.className='peg black'; res.appendChild(p); }
+    for (let k=0; k<t.wrong; k++){ const p=document.createElement('div'); p.className='peg white'; res.appendChild(p); }
+    row.appendChild(res);
+
+    rows.appendChild(row);
+  });
+}
+
+/* ---------- прокрутка игрового поля к нижнему краю ---------- */
+function scrollBoard(){
+  board.scrollTop = board.scrollHeight;
+}
+
+/* ---------- статусная строка ---------- */
+function setStatus(text){
+  statusEl.textContent = text;
+}
+
+/* ---------- блокировка палитры при конце игры ---------- */
+function setLocked(v){
+  [...palette.children].forEach(b => b.disabled = v);
+}
+
+/* ---------- русское склонение числа попыток ---------- */
+function plural(n){
+  const m = n % 100;
+  if (m >= 11 && m <= 19) return 'попыток';
+  const k = n % 10;
+  if (k === 1) return 'попытку';
+  if (k >= 2 && k <= 4) return 'попытки';
+  return 'попыток';
+}
+
+/* ---------- сообщение при угадывании: число попыток + правильная комбинация ---------- */
+function finish(){
+  modalTitle.textContent = 'Комбинация угадана!';
+  modalText.textContent  = `Угадано за ${moves} ${plural(moves)}. Правильная последовательность:`;
+  modalPegs.innerHTML = '';
+  secret.forEach(c => {
+    const p = document.createElement('div');
+    p.className = 'peg';
+    p.style.background = COLORS[c].color;
+    modalPegs.appendChild(p);
+  });
+  modal.classList.add('show');
+  setLocked(true);                    // палитра блокируется, игра завершена
+}
+
+/* ---------- новая игра ---------- */
+function newGame(){
+  secret = Array.from({length:TOTAL}, () => Math.floor(Math.random()*COLORS.length));
+  guess  = [];
+  tries  = [];
+  moves  = 0;
+  modal.classList.remove('show');
+  setLocked(false);
+  render();
+  setStatus('Выберите 4 цвета из палитры');
+}
+
+/* ---------- кнопки ---------- */
+checkBtn.addEventListener('click', check);
+removeBtn.addEventListener('click', removeLast);
+newBtn.addEventListener('click', newGame);
+modalNew.addEventListener('click', newGame);
+
+/* ---------- старт ---------- */
+newGame();
+</script>
+
+</body>
+</html>
+```
+
+**Пояснения к ключевым узлам:**
+- `.board` с `overflow-y:auto` + `min-height:0` + `.spacer` с `flex:1` — это guarantees «выравнивание по низу»: строки попыток прижимаются к нижнему краю игрового поля, а при прокрутке `scrollBoard()` keeps the newest attempt visible at the bottom.
+- `.palette` — `grid-template-columns:repeat(3,1fr)` gives exactly 3+3 circles in two rows; `aspect-ratio:1` makes them round.
+- `.actions` — column of two buttons («Проверить» / «Убрать») stacked one above the other, to the right of the palette.
+- `.wide` (кнопка «Новая игра») — the last element at the very bottom of the screen.
+- Адаптивность: `clamp()` for circle/button sizes, `100dvh` for full-height on mobile, media queries for narrow/wide screens, `env(safe-area-inset-bottom)` for notch devices.

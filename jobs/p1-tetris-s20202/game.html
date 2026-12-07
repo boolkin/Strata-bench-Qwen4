@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Тетрис</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    font-family: 'Segoe UI', Arial, sans-serif;
+    color: #fff;
+    padding: 10px;
+  }
+
+  .wrapper { display: flex; gap: 20px; align-items: flex-start; }
+
+  .board-wrap { position: relative; }
+
+  #board {
+    background: #0d0d1f;
+    border: 3px solid #44446a;
+    border-radius: 6px;
+    display: block;
+    box-shadow: 0 0 30px rgba(80, 80, 200, 0.35);
+    max-width: 100%;
+    height: auto;
+  }
+
+  .sidebar { display: flex; flex-direction: column; gap: 12px; width: 170px; }
+
+  .logo {
+    text-align: center;
+    font-size: 26px;
+    letter-spacing: 4px;
+    background: linear-gradient(90deg, #00e5ff, #c95cff, #ff4d6d);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .panel {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    padding: 12px;
+    text-align: center;
+  }
+
+  .panel h3 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #8888bb;
+    margin-bottom: 6px;
+  }
+
+  .panel .value { font-size: 24px; font-weight: bold; }
+
+  #next { display: block; margin: 0 auto; }
+
+  .btn {
+    padding: 12px 30px;
+    font-size: 17px;
+    font-weight: bold;
+    background: linear-gradient(135deg, #6a5cff, #4a3ce0);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: filter .15s;
+  }
+  .btn:hover { filter: brightness(1.2); }
+  .btn.small { padding: 10px 16px; font-size: 14px; }
+  .btn.ghost { background: rgba(255,255,255,0.12); }
+
+  .controls-info { font-size: 12px; color: #9999cc; line-height: 1.9; text-align: left; }
+
+  .overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(10, 10, 30, 0.88);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    text-align: center;
+    padding: 20px;
+  }
+  .overlay h1 { font-size: 34px; letter-spacing: 3px; }
+  .overlay p { color: #aaaacc; }
+
+  .hidden { display: none !important; }
+
+  .touch-controls {
+    display: none;
+    gap: 10px;
+    justify-content: center;
+    width: 100%;
+    margin-top: 5px;
+  }
+  .touch-controls button {
+    width: 58px; height: 58px;
+    font-size: 22px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.1);
+    color: #fff;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .touch-controls button:active { background: rgba(255,255,255,0.3); }
+
+  @media (max-width: 720px), (pointer: coarse) {
+    .wrapper { flex-direction: column; align-items: center; gap: 12px; }
+    .sidebar {
+      flex-direction: row;
+      flex-wrap: wrap;
+      width: 100%;
+      max-width: 360px;
+      justify-content: center;
+    }
+    .sidebar .panel { flex: 1; min-width: 90px; padding: 8px; }
+    .panel .value { font-size: 18px; }
+    #next { width: 70px; height: 70px; }
+    .controls-info { display: none; }
+    .logo { width: 100%; }
+    .touch-controls { display: flex; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrapper">
+  <div class="board-wrap">
+    <canvas id="board" width="300" height="600"></canvas>
+    <div class="overlay" id="overlay">
+      <h1 id="overlay-title">ТЕТРИС</h1>
+      <p id="overlay-text">Складывайте фигуры и собирайте линии!</p>
+      <button class="btn" id="start-btn">▶ Играть</button>
+      <button class="btn ghost hidden" id="restart-btn">Начать заново</button>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <h1 class="logo">ТЕТРИС</h1>
+    <div class="panel">
+      <h3>Следующая</h3>
+      <canvas id="next" width="120" height="120"></canvas>
+    </div>
+    <div class="panel"><h3>Счёт</h3><div class="value" id="score">0</div></div>
+    <div class="panel"><h3>Рекорд</h3><div class="value" id="highscore">0</div></div>
+    <div class="panel"><h3>Уровень</h3><div class="value" id="level">1</div></div>
+    <div class="panel"><h3>Линии</h3><div class="value" id="lines">0</div></div>
+    <button class="btn small" id="pause-btn">⏸ Пауза</button>
+    <div class="panel controls-info">
+      <h3>Управление</h3>
+      ← / → — движение<br>
+      ↑ — поворот<br>
+      ↓ — ускорение<br>
+      Пробел — сброс вниз<br>
+      P / Esc — пауза
+    </div>
+    <div class="touch-controls">
+      <button data-action="left">◀</button>
+      <button data-action="rotate">⟳</button>
+      <button data-action="right">▶</button>
+      <button data-action="down">▼</button>
+      <button data-action="drop">⤓</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const COLS = 10, ROWS = 20, BLOCK = 30;
+
+  const canvas = document.getElementById('board');
+  const ctx = canvas.getContext('2d');
+  const nextCanvas = document.getElementById('next');
+  const nextCtx = nextCanvas.getContext('2d');
+
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlay-title');
+  const overlayText = document.getElementById('overlay-text');
+  const startBtn = document.getElementById('start-btn');
+  const restartBtn = document.getElementById('restart-btn');
+  const pauseBtn = document.getElementById('pause-btn');
+  const scoreEl = document.getElementById('score');
+  const levelEl = document.getElementById('level');
+  const linesEl = document.getElementById('lines');
+  const highscoreEl = document.getElementById('highscore');
+
+  const SHAPES = {
+    I: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+    J: [[1,0,0],[1,1,1],[0,0,0]],
+    L: [[0,0,1],[1,1,1],[0,0,0]],
+    O: [[1,1],[1,1]],
+    S: [[0,1,1],[1,1,0],[0,0,0]],
+    T: [[0,1,0],[1,1,1],[0,0,0]],
+    Z: [[1,1,0],[0,1,1],[0,0,0]]
+  };
+  const COLORS = {
+    I: '#00e5ff', J: '#5c6cff', L: '#ff9f1c',
+    O: '#ffe14d', S: '#3ddc55', T: '#c95cff', Z: '#ff4d6d'
+  };
+
+  let board, current, nextType, bag = [];
+  let score = 0, level = 1, lines = 0;
+  let dropInterval = 1000, dropCounter = 0, lastTime = 0;
+  let running = false, paused = false, gameOver = false;
+  let highscore = parseInt(localStorage.getItem('tetris-highscore') || '0');
+  highscoreEl.textContent = highscore;
+
+  // ---- Фигуры ----
+  function newBag() {
+    const types = Object.keys(SHAPES);
+    for (let i = types.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [types[i], types[j]] = [types[j], types[i]];
+    }
+    return types;
+  }
+
+  function nextFromBag() {
+    if (bag.length === 0) bag = newBag();
+    return bag.pop();
+  }
+
+  function makePiece(type) {
+    const shape = SHAPES[type].map(r => [...r]);
+    return {
+      type,
+      color: COLORS[type],
+      shape,
+      x: Math.floor((COLS - shape[0].length) / 2),
+      y: 0
+    };
+  }
+
+  // ---- Логика ----
+  function collides(shape, offX, offY) {
+    for (let y = 0; y < shape.length; y++) {
+      for (let x = 0; x < shape[y].length; x++) {
+        if (!shape[y][x]) continue;
+        const nx = offX + x, ny = offY + y;
+        if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
+        if (ny >= 0 && board[ny][nx]) return true;
+      }
+    }
+    return false;
+  }
+
+  const collidesAt = (dx, dy, shape = current.shape) =>
+    collides(shape, current.x + dx, current.y + dy);
+
+  function rotateMatrix(shape, dir) {
+    const n = shape.length;
+    const res = Array.from({ length: n }, () => Array(n).fill(0));
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        if (dir > 0) res[x][n - 1 - y] = shape[y][x];
+        else res[n - 1 - x][y] = shape[y][x];
+      }
+    return res;
+  }
+
+  function tryRotate(dir) {
+    const rotated = rotateMatrix(current.shape, dir);
+    for (const kick of [0, -1, 1, -2, 2]) { // простые "wall kicks"
+      if (!collides(rotated, current.x + kick, current.y)) {
+        current.shape = rotated;
+        current.x += kick;
+        return;
+      }
+    }
+  }
+
+  function move(dir) {
+    if (!collidesAt(dir, 0)) current.x += dir;
+  }
+
+  function softDrop() {
+    if (!collidesAt(0, 1)) {
+      current.y++;
+      score++;
+      dropCounter = 0;
+      updateStats();
+    } else {
+      lockPiece();
+    }
+  }
+
+  function hardDrop() {
+    let d = 0;
+    while (!collidesAt(0, d + 1)) d++;
+    current.y += d;
+    score += d * 2;
+    lockPiece();
+  }
+
+  function lockPiece() {
+    current.shape.forEach((row, y) => row.forEach((v, x) => {
+      if (v && current.y + y >= 0)
+        board[current.y + y][current.x + x] = current.color;
+    }));
+    clearLines();
+    spawn();
+    updateStats();
+  }
+
+  function clearLines() {
+    let cleared = 0;
+    for (let y = ROWS - 1; y >= 0; y--) {
+      if (board[y].every(c => c !== null)) {
+        board.splice(y, 1);
+        board.unshift(Array(COLS).fill(null));
+        cleared++;
+        y++;
+      }
+    }
+    if (cleared) {
+      score += [0, 100, 300, 500, 800][cleared] * level;
+      lines += cleared;
+      const newLevel = Math.floor(lines / 10) + 1;
+      if (newLevel > level) {
+        level = newLevel;
+        dropInterval = Math.max(100, 1000 - (level - 1) * 90);
+      }
+    }
+  }
+
+  function spawn() {
+    current = makePiece(nextType);
+    nextType = nextFromBag();
+    drawNext();
+    if (collidesAt(0, 0)) endGame();
+  }
+
+  // ---- Отрисовка ----
+  function drawBlock(c, px, py, color, size, alpha = 1) {
+    c.globalAlpha = alpha;
+    c.fillStyle = color;
+    c.fillRect(px, py, size, size);
+    const b = Math.max(2, size * 0.12);
+    c.fillStyle = 'rgba(255,255,255,0.3)';
+    c.fillRect(px, py, size, b);
+    c.fillRect(px, py, b, size);
+    c.fillStyle = 'rgba(0,0,0,0.3)';
+    c.fillRect(px, py + size - b, size, b);
+    c.fillRect(px + size - b, py, b, size);
+    c.strokeStyle = 'rgba(0,0,0,0.5)';
+    c.lineWidth = 1;
+    c.strokeRect(px + 0.5, py + 0.5, size - 1, size - 1);
+    c.globalAlpha = 1;
+  }
+
+  function draw() {
+    ctx.fillStyle = '#0d0d1f';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // сетка
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    ctx.lineWidth = 1;
+    for (let x = 1; x < COLS; x++) {
+      ctx.beginPath();
+      ctx.moveTo(x * BLOCK + 0.5, 0);
+      ctx.lineTo(x * BLOCK + 0.5, canvas.height);
+      ctx.stroke();
+    }
+    for (let y = 1; y < ROWS; y++) {
+      ctx.beginPath();
+      ctx.moveTo(0, y * BLOCK + 0.5);
+      ctx.lineTo(canvas.width, y * BLOCK + 0.5);
+      ctx.stroke();
+    }
+
+    // зафиксированные блоки
+    for (let y = 0; y < ROWS; y++)
+      for (let x = 0; x < COLS; x++)
+        if (board[y][x]) drawBlock(ctx, x * BLOCK, y * BLOCK, board[y][x], BLOCK);
+
+    // «призрак» — место падения
+    let ghostY = 0;
+    while (!collidesAt(0, ghostY + 1)) ghostY++;
+    current.shape.forEach((row, y) => row.forEach((v, x) => {
+      if (v) drawBlock(ctx,
+        (current.x + x) * BLOCK,
+        (current.y + y + ghostY) * BLOCK,
+        current.color, BLOCK, 0.2);
+    }));
+
+    // текущая фигура
+    current.shape.forEach((row, y) => row.forEach((v, x) => {
+      if (v) drawBlock(ctx,
+        (current.x + x) * BLOCK,
+        (current.y + y) * BLOCK,
+        current.color, BLOCK);
+    }));
+  }
+
+  function drawNext() {
+    nextCtx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+    const shape = SHAPES[nextType];
+    const color = COLORS[nextType];
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    shape.forEach((row, y) => row.forEach((v, x) => {
+      if (v) {
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      }
+    }));
+    const size = 24;
+    const w = (maxX - minX + 1) * size;
+    const h = (maxY - minY + 1) * size;
+    const ox = (nextCanvas.width - w) / 2 - minX * size;
+    const oy = (nextCanvas.height - h) / 2 - minY * size;
+    shape.forEach((row, y) => row.forEach((v, x) => {
+      if (v) drawBlock(nextCtx, ox + x * size, oy + y * size, color, size);
+    }));
+  }
+
+  function updateStats() {
+    scoreEl.textContent = score;
+    levelEl.textContent = level;
+    linesEl.textContent = lines;
+    if (score > highscore) {
+      highscore = score;
+      localStorage.setItem('tetris-highscore', highscore);
+      highscoreEl.textContent = highscore;
+    }
+  }
+
+  // ---- Состояния игры ----
+  function showOverlay(title, text, btnText, showRestart) {
+    overlayTitle.textContent = title;
+    overlayText.textContent = text;
+    startBtn.textContent = btnText;
+    restartBtn.classList.toggle('hidden', !showRestart);
+    overlay.classList.remove('hidden');
+  }
+
+  const hideOverlay = () => overlay.classList.add('hidden');
+
+  function startGame() {
+    board = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+    score = 0; level = 1; lines = 0;
+    dropInterval = 1000; dropCounter = 0;
+    bag = [];
+    nextType = nextFromBag();
+    gameOver = false; paused = false; running = true;
+    spawn();
+    updateStats();
+    hideOverlay();
+  }
+
+  function togglePause() {
+    if (!running || gameOver) return;
+    paused = !paused;
+    if (paused) showOverlay('Пауза', 'Игра приостановлена', 'Продолжить', true);
+    else hideOverlay();
+  }
+
+  function endGame() {
+    gameOver = true;
+    running = false;
+    updateStats();
+    showOverlay('Игра окончена', `Ваш счёт: ${score}`, 'Играть снова', true);
+  }
+
+  // ---- Игровой цикл ----
+  function loop(time = 0) {
+    requestAnimationFrame(loop);
+    const delta = Math.min(time - lastTime, 100);
+    lastTime = time;
+    if (!running || paused || gameOver) return;
+    dropCounter += delta;
+    if (dropCounter >= dropInterval) {
+      dropCounter = 0;
+      if (!collidesAt(0, 1)) current.y++;
+      else lockPiece();
+    }
+    draw();
+  }
+  requestAnimationFrame(loop);
+
+  // ---- Управление ----
+  document.addEventListener('keydown', (e) => {
+    if (['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Space'].includes(e.code))
+      e.preventDefault();
+
+    if (e.code === 'KeyP' || e.code === 'Escape') { togglePause(); return; }
+
+    if (!running || gameOver) {
+      if (e.code === 'Enter' || e.code === 'KeyR') startGame();
+      return;
+    }
+    if (paused) return;
+
+    switch (e.code) {
+      case 'ArrowLeft':  move(-1); break;
+      case 'ArrowRight': move(1); break;
+      case 'ArrowDown':  softDrop(); break;
+      case 'ArrowUp':
+      case 'KeyX':       tryRotate(1); break;
+      case 'KeyZ':       tryRotate(-1); break;
+      case 'Space':      hardDrop(); break;
+    }
+  });
+
+  startBtn.addEventListener('click', () => {
+    startBtn.blur();
+    paused ? togglePause() : startGame();
+  });
+
+  restartBtn.addEventListener('click', () => { restartBtn.blur(); startGame(); });
+  pauseBtn.addEventListener('click', () => { pauseBtn.blur(); togglePause(); });
+
+  // сенсорное управление (с повтором при удержании)
+  function handleAction(action) {
+    if (!running || paused || gameOver) return;
+    switch (action) {
+      case 'left': move(-1); break;
+      case 'right': move(1); break;
+      case 'down': softDrop(); break;
+      case 'rotate': tryRotate(1); break;
+      case 'drop': hardDrop(); break;
+    }
+  }
+
+  document.querySelectorAll('.touch-controls button').forEach(btn => {
+    const action = btn.dataset.action;
+    let interval = null;
+    const start = (e) => {
+      e.preventDefault();
+      handleAction(action);
+      if (['left','right','down'].includes(action))
+        interval = setInterval(() => handleAction(action), 100);
+    };
+    const stop = () => { clearInterval(interval); interval = null; };
+    btn.addEventListener('touchstart', start);
+    btn.addEventListener('touchend', stop);
+    btn.addEventListener('touchcancel', stop);
+    btn.addEventListener('mousedown', start);
+    btn.addEventListener('mouseup', stop);
+    btn.addEventListener('mouseleave', stop);
+  });
+})();
+</script>
+</body>
+</html>

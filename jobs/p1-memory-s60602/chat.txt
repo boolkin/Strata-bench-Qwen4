@@ -1,0 +1,137 @@
+Вот готовая игра в одном файле (~120 строк):
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, sans-serif;
+    background: linear-gradient(135deg, #1e1e2f, #2d2d44);
+    color: #fff; min-height: 100vh;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 16px; padding: 16px;
+  }
+  h1 { font-size: 1.5rem; font-weight: 600; }
+  .stats { display: flex; gap: 24px; opacity: .9; }
+  .board {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 10px; width: min(90vw, 400px);
+  }
+  .card {
+    aspect-ratio: 1; perspective: 600px;
+    cursor: pointer; background: none; border: none; padding: 0;
+  }
+  .inner {
+    position: relative; width: 100%; height: 100%;
+    transform-style: preserve-3d; transition: transform .4s;
+  }
+  .card.flipped .inner { transform: rotateY(180deg); }
+  .face {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: clamp(1.5rem, 8vw, 2.5rem);
+    border-radius: 12px; backface-visibility: hidden;
+  }
+  .back { background: linear-gradient(135deg, #6c5ce7, #a29bfe); }
+  .front { background: #fff; transform: rotateY(180deg); }
+  .card.matched { pointer-events: none; }
+  .card.matched .front { background: #00b894; }
+  .card.matched .inner { animation: pop .3s; }
+  @keyframes pop { 50% { transform: rotateY(180deg) scale(1.15); } }
+  .restart {
+    padding: 10px 24px; border: none; border-radius: 10px;
+    background: #6c5ce7; color: #fff; font-size: 1rem; cursor: pointer;
+  }
+  .restart:hover { background: #5a4bd1; }
+  #win { font-size: 1.2rem; color: #00b894; font-weight: 600; }
+</style>
+</head>
+<body>
+  <h1>🃏 Мемори</h1>
+  <div class="stats">
+    <span>Ходы: <b id="moves">0</b></span>
+    <span>Время: <b id="time">0:00</b></span>
+  </div>
+  <div class="board" id="board"></div>
+  <p id="win" hidden>🎉 Победа!</p>
+  <button class="restart" onclick="init()">Заново</button>
+
+<script>
+const symbols = ['🍎','🍋','🍇','🍒','🌟','⚡','🎵','❤️'];
+let first = null, lock = false, moves = 0, time = 0, timer = null, matched = 0;
+
+function init() {
+  clearInterval(timer); timer = null;
+  time = 0; moves = 0; matched = 0; first = null; lock = false;
+  document.getElementById('moves').textContent = 0;
+  document.getElementById('time').textContent = '0:00';
+  document.getElementById('win').hidden = true;
+  const deck = [...symbols, ...symbols].sort(() => Math.random() - .5);
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  deck.forEach(s => {
+    const card = document.createElement('button');
+    card.className = 'card';
+    card.innerHTML = `<div class="inner">
+      <div class="face back"></div>
+      <div class="face front">${s}</div></div>`;
+    card.onclick = () => flip(card, s);
+    board.appendChild(card);
+  });
+}
+
+function flip(card, s) {
+  if (lock || card.classList.contains('flipped')) return;
+  if (!timer) timer = setInterval(tick, 1000);   // таймер стартует с первого хода
+  card.classList.add('flipped');
+  if (!first) { first = { card, s }; return; }
+  moves++;
+  document.getElementById('moves').textContent = moves;
+  if (s === first.s) {
+    card.classList.add('matched');
+    first.card.classList.add('matched');
+    first = null;
+    if (++matched === 8) win();
+  } else {
+    lock = true;
+    const prev = first.card;
+    setTimeout(() => {
+      prev.classList.remove('flipped');
+      card.classList.remove('flipped');
+      first = null; lock = false;
+    }, 800);
+  }
+}
+
+function tick() {
+  time++;
+  document.getElementById('time').textContent =
+    Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0');
+}
+
+function win() {
+  clearInterval(timer);
+  document.getElementById('win').hidden = false;
+}
+
+init();
+</script>
+</body>
+</html>
+```
+
+**Что внутри:**
+- **Колода** — 8 эмодзи дублируются и тасуются через `sort(() => Math.random() - .5)`
+- **3D-переворот** — CSS `rotateY` + `backface-visibility`, без библиотек
+- **Защита от лишних кликов** — флаг `lock` блокирует поле, пока открыты две несовпадающие карты
+- **Таймер** стартует с первого переворота, счётчик ходов растёт на каждую попытку пары
+- **Победа** — сообщение появляется при `matched === 8`
+- **Адаптивность** — ширина поля `min(90vw, 400px)`, карточки квадратные через `aspect-ratio`, шрифт через `clamp()`
+
+Просто сохрани как `index.html` и открой в браузере.

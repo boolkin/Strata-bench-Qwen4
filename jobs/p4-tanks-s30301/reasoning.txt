@@ -1,0 +1,816 @@
+Create a Battle City game in a single HTML file: player tank, enemy tanks, bullets, destructible walls, base, keyboard controls + touch controls (on-screen joystick / D-pad + fire button), canvas rendering, game loop.
+
+Let's write a complete, polished single-file game.
+
+Features:
+- Grid-based map: brick walls (destructible), steel walls (indestructible), water, forest, base.
+- Player tank: arrow keys/WASD + space to fire; mobile: virtual joystick + fire button.
+- Enemies spawn from top, AI moves randomly, shoots, destroys bricks, targets the base.
+- Player gets points for destroying enemies. Lives, game over when base is destroyed or lives run out.
+- Levels with increasing difficulty.
+
+Keep the code reasonably compact yet complete. Use canvas, scale to fit the screen.
+
+Map design: classic Battle City style. Use a tile grid of 13x13 (in the original each tile is 2x2 small blocks; simplify to 1 block per tile). Use 15x15 tiles.
+
+Let's write it:
+
+- TILE = 16px logical, map 15x15 → 240x240 logical, scale up.
+- Tanks move on the grid but smoothly; size roughly 1 tile (or 1.6). Tanks move freely with collision detection against walls.
+
+Collision: tanks are square, check tiles.
+
+Bullets: move, hit walls (bricks reduce a sub-cell? Simplify: destroy the whole tile), steel is not destroyed, bullets cancel each other out, enemy bullets kill the player, player bullets kill enemies.
+
+Enemy AI: pick a random direction periodically, shoot randomly, bias toward the base direction.
+
+Touch controls: D-pad buttons (up/down/left/right) + fire button. Multi-touch support.
+
+HUD: score, lives, enemies remaining, level.
+
+Let's write the code carefully.
+
+Map string:
+```
+B = brick, S = steel, W = water, F = forest, . = empty, X = base
+```
+Base is surrounded by bricks.
+
+Map (15 columns x 15 rows):
+
+```
+row0:  ...............
+row1:  .BB.BB.BB.BB...
+row2:  .BB.BB.BB.BB...
+row3:  .BB.BB.SS.BB...
+row4:  ....BB..BB.....
+row5:  SS....BB....WW.
+row6:  .......BB...WW.
+row7:  BB..SS..BB.....
+row8:  BB.......SS.BB.
+row9:  ....BB.....BB..
+row10: .BB.BB..BB.BB..
+row11: .BB.BB..BB.BB..
+row12: ...BB...BB.....
+row13: ...BB.BBB.BB...
+row14: ...BB.BXB.BB...
+```
+Hmm, the base is at row14 col7, and bricks are around it. Actually the base is at the bottom center. Let's make the base at row13 col7, with bricks at row12 col6-8, row13 col6, row13 col8, row14 col6-8. Let's design:
+
+```
+0:  ...............
+1:  .BB.BB.S.BB.BB.
+2:  .BB.BB.S.BB.BB.
+3:  .BB.BB...BB.BB.
+4:  ....S.....S....
+5:  BB..BB.S.BB..BB
+6:  BB..BB...BB..BB
+7:  ....BB.W.BB....
+8:  SS...BWWWB...SS
+9:  ....BB.W.BB....
+10: .BB.BB...BB.BB.
+11: .BB.BB...BB.BB.
+12: .BB.BB.B.BB.BB.
+13: ...............
+14: ......B.B......
+```
+The base is at (7,14)? Surrounded by bricks at (6,13),(8,13),(6,14),(8,14),(7,13)... Let's do this:
+
+Row13: .......B.B.......? Hmm.
+
+Classic: base is in the bottom center, surrounded by bricks:
+```
+12: ......BBB......
+13: ......B.B......
+14: ......BXB......
+```
+But the base is a single tile. That works: base tile X at (7,14), bricks at (6,13),(8,13),(6,14),(8,14),(6,12),(7,12),(8,12).
+
+Player spawn: (5,14) and (9,14)? Player at bottom-left area: (4,14)? Classic spawns are bottom-left, bottom-center, bottom-right. Player at (5,14)? If there are bricks at 6,14... Player at (4,14)? Let's put the player at (5,14) — wait, the bricks are at 6 and 8, so 5 is empty. Actually, let's put the player at (4,14). Enemies spawn at (0,0),(7,0),(14,0).
+
+Movement: continuous pixel movement, speed about 1 tile/sec. Tanks snap? Free movement with AABB collision against solid tiles (brick, steel, water blocks tanks; forest doesn't block but visually covers).
+
+Tank size: 0.9 tile. Bullet size small.
+
+Firing: cooldown, max 1 player bullet at a time (classic). Enemies can have 1 bullet each.
+
+Rendering: draw tiles as colored blocks with patterns; forest drawn on top of tanks; tanks as colored squares with a barrel; base as an eagle/flag.
+
+Game states: menu, playing, gameover, levelclear.
+
+Sound: optional, use WebAudio beeps — keep it simple, add small beep functions.
+
+Mobile: detect touch, show controls. Also handle resize.
+
+Let's write the code.
+
+Key handling: keydown/keyup sets a key set.
+
+Enemy AI: each enemy has a decision timer; move in a direction; if it hits a wall, pick a new direction. Randomly shoot. Bias: pick direction toward the base with some probability.
+
+Levels: level number increases enemy count and speed. Enemy composition: 4 types by color (fast, fast-with-power, slow-with-power, normal). Keep it simple: 3 types.
+
+Total enemies per level: 10 + level? Cap at 20. Simultaneous max 4.
+
+Score: 100/200 etc.
+
+Base destruction → game over. Player hit → lose a life, respawn at spawn point with brief invincibility.
+
+Let's write it all.
+
+Bullet vs bullet: player bullet destroys enemy bullet.
+
+Bullet vs brick: destroy the brick tile (maybe destroy partial tiles — full tile for simplicity, or half? Full tile).
+
+Bullet vs steel: bullet disappears (or power-up). Simple.
+
+Tank and bullet collision: AABB.
+
+Code structure:
+
+```html
+<!DOCTYPE html>...
+<canvas id=c></canvas>
+<div id=touch>...buttons...</div>
+<script>
+const MAP = [...strings...];
+const TILE=16, COLS=15, ROWS=15, W=COLS*TILE, H=ROWS*TILE;
+...
+</script>
+```
+
+Canvas scaling: fit to window with aspect ratio, use CSS. Use imageSmoothing false, and maybe render at 2x scale for crispness.
+
+Touch controls: left half virtual joystick? Simpler: fixed D-pad on the left, fire button on the right. Buttons: ▲◀▼▶ and ●. Use pointer events with touchstart/touchend, track pressed directions.
+
+Let's write the full code.
+
+```js
+// tiles: 0 empty,1 brick,2 steel,3 water,4 forest,5 base
+let grid;
+function loadLevel(n){ grid = MAP.map(r=>[...r].map(ch=>({'B':1,'S':2,'W':3,'F':4,'X':5,'.':0}[ch]))); }
+```
+
+Tank object: {x,y,dir,speed,type,color,cooldown,alive,invincible,isPlayer,aiTimer}
+
+Direction: 0 up, 1 right, 2 down, 3 left. Vectors.
+
+Collision function canMove(x,y,size): check corners against solid tiles.
+
+Bullet: {x,y,vx,vy,owner,fromPlayer}.
+
+Update loop with dt.
+
+Enemy AI:
+```js
+e.aiTimer -= dt;
+if(e.aiTimer<=0){ chooseDir(e); e.aiTimer = 0.5+Math.random()*1.5; }
+if(Math.random()<0.02) shoot(e);
+try move; if blocked, chooseDir immediately.
+```
+chooseDir: 60% random, 40% toward base/player.
+
+Drawing tanks: body rectangle + treads + barrel in dir direction. Use simple shapes.
+
+Base: draw as a flag/eagle; if destroyed, show a broken version.
+
+HUD in top bar: score, lives (icons), enemy count, level.
+
+Spawn effect: blinking.
+
+Enemy spawn: spawn queue, spawn every 3 seconds if fewer than 4 active.
+
+Sound: WebAudio square-wave beeps for shoot/explosion.
+
+Game over screen overlay drawn on canvas.
+
+Menu: "TAP / PRESS ENTER TO START".
+
+Handle keyboard too: arrows/WASD to move, space to shoot, Enter to start.
+
+Now let's write the final code. Careful with the map string lengths (15 chars each).
+
+Map:
+```
+"...............",  //0
+".BB.BB.S.BB.BB.",  //1
+".BB.BB.S.BB.BB.",  //2
+".BB.BB...BB.BB.",  //3
+"....S.....S....",  //4
+"BB..BB.S.BB..BB",  //5
+"BB..BB...BB..BB",  //6
+"....BB.W.BB....",  //7
+"SS...BWWWB...SS",  //8
+"....BB.W.BB....",  //9
+".BB.BB...BB.BB.",  //10
+".BB.BB...BB.BB.",  //11
+"......BBB......",  //12
+"......B.B......",  //13
+"......BXB......",  //14
+```
+Check lengths: row0: 15 dots ✓. Row1: .BB.BB.S.BB.BB. = 1+2+1+2+1+1+1+2+1+2+1 = 15 ✓. Row4: ....S.....S.... = 4+1+5+1+4=15 ✓. Row5: BB..BB.S.BB..BB = 2+2+2+1+1+1+2+2+2=15 ✓. Row7: ....BB.W.BB.... =4+2+1+1+1+2+4=15 ✓. Row8: SS...BWWWB...SS=2+3+1+3+1+3+2=15 ✓. Row12: 6+3+6=15 ✓. Row13: 6+1+1+1+6=15 ✓. Row14: 6+1+1+1+6 ✓.
+
+Player spawn: (4,14)? Row14 col4 is '.' ✓. Actually let's put it at (5,14)? Col5 is '.', col6 is 'B'. Player at (5,14) is fine but close to the bricks. Use (4,14).
+
+Enemy spawns: (0,0),(7,0),(14,0). Row0 is all dots ✓.
+
+Water at (7,7),(5,8),(6,8),(7,8),(8,8),(7,9). Base is at (7,14).
+
+Tank size: 14 (slightly less than a tile).
+
+Bullet speed: player 120 px/s? Tile=16, so about 7.5 tiles/sec. Enemy bullets slower.
+
+Speeds: player 40 px/s, enemy types: normal 30, fast 55, power 35.
+
+Enemy types:
+- 0 normal: gray-green, bullet speed 80, score 100
+- 1 fast: light, speed 60, score 200
+- 2 power: red, destroys steel? Simplify: faster bullets, score 300
+- 3 armor: 4-color, needs 2 hits? Skip armor; keep 3 types.
+
+Level config: totalEnemies = 10 + 2*(level-1) capped at 20; maxActive = min(3+level,5); enemy speed multiplier 1+0.05*(level-1).
+
+Enemy colors: type0 yellowish? Classic: normal is gray, fast is yellow, power is red... whatever.
+
+Invincibility: 3 seconds blinking.
+
+Respawn: player returns to spawn point.
+
+Game over conditions: lives<0 or base destroyed.
+
+Level clear: all enemies destroyed → next level.
+
+Now touch controls HTML:
+
+```html
+<div id="ui">
+  <div id="dpad">
+    <button data-d="0">▲</button>
+    <button data-d="3">◀</button>
+    <button data-d="1">▶</button>
+    <button data-d="2">▼</button>
+  </div>
+  <button id="fire">FIRE</button>
+</div>
+```
+CSS: fixed, semi-transparent, grid layout for D-pad.
+
+Use pointerdown/pointerup/pointercancel/pointerleave. Also prevent default touch behavior.
+
+Track touch state: touchDirs = {0:false,...}, touchFire.
+
+Merge with keyboard: dirPressed(d) = keys or touch.
+
+Player movement: allow 8 directions? Classic is 4 directions. Use 4 directions; if multiple pressed, last pressed wins — keep it simple: priority by last pressed. Track an array of pressed directions in order.
+
+Simplification: check directions in order of most recent press. Maintain `inputDirs` array; on press push, on release remove. Movement direction = last element.
+
+Firing: hold to shoot with cooldown; classic is 1 bullet at a time — allow up to 1 player bullet.
+
+Bullet-tile collision: compute tile at bullet position; if brick → destroy, remove bullet; if steel → remove bullet; if water/forest pass through. Bullet also dies at map edges.
+
+Bullet vs tank: AABB overlap.
+
+Bullet vs base: enemy bullet hitting base tile → base destroyed → game over.
+
+Bullet vs bullet: if opposing sides overlap → both removed.
+
+Drawing:
+- Background black.
+- Bricks: red-brown with brick pattern (draw two-tone).
+- Steel: gray with pattern.
+- Water: blue with animated waves (simple).
+- Forest: green trees, drawn on top of tanks.
+- Base: draw eagle-like shape; gray if destroyed.
+
+Tank drawing: function drawTank(x,y,dir,color,size, isPlayer). Body rectangle, treads on the sides, circular turret, barrel.
+
+Spawn animation: scale/flash — draw blinking circle.
+
+Explosion: particles or expanding circle; keep an effects list {x,y,t}.
+
+HUD: draw at top of canvas? Canvas is the map itself; overlay HUD as HTML above the canvas. Add a top bar div showing SCORE, lives, enemies remaining, level.
+
+Canvas scaling: compute scale = min(winW/W, (winH-hudH)/H), set canvas style width/height. Use devicePixelRatio for crispness: canvas.width = W*scale*dpr? Simpler: fixed internal resolution W*3, CSS scale. Let's do this: canvas width=W*2, height=H*2, ctx.scale(2,2), imageSmoothingEnabled=false. CSS size set by JS on resize.
+
+Actually simpler: canvas.width=W; height=H; scale up with CSS, image-rendering: pixelated.
+
+Touch detection: show UI if 'ontouchstart' in window.
+
+Also allow tap on canvas to start the game.
+
+Let's write it all.
+
+Enemy AI direction selection:
+```js
+function chooseDir(e){
+  if(Math.random()<0.45){
+    // toward base
+    const dx = baseX - e.x, dy = baseY - e.y;
+    if(Math.abs(dx)>Math.abs(dy)) e.dir = dx>0?1:3; else e.dir = dy>0?2:0;
+  } else {
+    e.dir = Math.floor(Math.random()*4);
+  }
+}
+```
+
+Enemy shooting: random probability per frame, or timer. e.shootTimer.
+
+Enemy vs enemy collision: treat tanks as solid to each other? Allow overlap for simplicity, or block. Block movement against other tanks: check in canMove. Include tanks in collision check (other alive tanks). Player also blocked by enemies.
+
+canMove(t, nx, ny): check 4 corners of box against solid tiles and other tanks (excluding self), within bounds.
+
+Bullet update: move, check tiles along the way (point check is fine given speed and small dt).
+
+Player bullet vs enemy: enemy dies, explosion, score += pts, remove.
+
+Enemy bullet vs player: if not invincible → lives--, explosion; if lives>0 respawn, else game over.
+
+Enemy killed by own bullet? No friendly fire.
+
+Effects: {x,y,r,t,max} draw expanding orange circle.
+
+Score display etc.
+
+Level intro: brief "STAGE n" text overlay for 1.5 seconds.
+
+State machine: 'menu', 'stage', 'play', 'over'.
+
+Let's write the final HTML.
+
+Also pause on blur? Optional, skip.
+
+Let's write the code:
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Battle City</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:monospace;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
+#wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center}
+#hud{...}
+#game{image-rendering:pixelated;background:#000}
+#ui{position:fixed;...}
+</style>
+</head>
+<body>
+<div id="wrap">
+ <div id="hud">...</div>
+ <canvas id="game" width="240" height="240"></canvas>
+</div>
+<div id="ui">...</div>
+<script>
+...
+</script>
+</body>
+</html>
+```
+
+Canvas is 240x240 (15*16). Might be too blurry on large screens; use pixelated rendering — retro look, no problem.
+
+HUD contents: SCORE, HI?, LIVES (icons), ENEMIES (icons), STAGE. Keep text simple.
+
+Now the JS.
+
+```js
+const cvs=document.getElementById('game'),ctx=cvs.getContext('2d');
+const T=16,COLS=15,ROWS=15,W=COLS*T,H=ROWS*T;
+const MAPSTR=[...];
+const EMPTY=0,BRICK=1,STEEL=2,WATER=3,FOREST=4,BASE=5;
+let grid=[],baseAlive=true;
+const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];
+
+let state='menu',stage=1,score=0,lives=3,hi=0;
+let player=null,enemies=[],bullets=[],effects=[];
+let spawnQueue=[],spawnTimer=0,stageTimer=0;
+const keys={};
+let inputStack=[];
+let touchFire=false;
+```
+
+Tank factory:
+
+```js
+function makeTank(x,y,dir,isPlayer,type){
+ return {x,y: y, dir, isPlayer, type, speed:0, cool:0, alive:true, inv:isPlayer?3:0, aiT:0, shootT:Math.random()*2, spawnT:1};
+}
+```
+
+spawnT: spawn animation duration, during which the tank is frozen and drawn as a blinking star.
+
+Player speed 45. Enemy type stats:
+
+```js
+const ETYPES=[
+ {spd:32,bspd:90,pts:100,col:'#aaa',fire:0.5},
+ {spd:60,bspd:110,pts:200,col:'#ee4',fire:0.5},
+ {spd:40,bspd:150,pts:300,col:'#e55',fire:0.8},
+];
+```
+
+Load level:
+
+```js
+function loadStage(n){
+ grid=MAPSTR.map(r=>[...r].map(c=>c==='B'?BRICK:c==='S'?STEEL:c==='W'?WATER:c==='F'?FOREST:c==='X'?BASE:EMPTY));
+ baseAlive=true;
+ enemies=[];bullets=[];effects=[];
+ const total=Math.min(10+(n-1)*2,20);
+ spawnQueue=[];
+ for(let i=0;i<total;i++){
+   spawnQueue.push({type: i%4===3?2:(i%3===1?1:0), spawn:i%3});
+ }
+ spawnTimer=0.5;
+ player=makeTank(4*T+1, 14*T+1, 0, true);
+ player.speed=48;
+ state='stage';stageTimer=1.6;
+}
+```
+
+Tank position: top-left coords. Tank size TS=14. Spawn x = col*T+1, y=row*T+1.
+
+Enemy spawn positions: [[0,0],[7,0],[14,0]].
+
+maxActive = Math.min(3+Math.floor(n/1),5)? Use min(3+n,5)... Level 1: 4? Let's do min(2+n,5): L1→3, L2→4...
+
+Update:
+
+```js
+function solidAt(px,py){ // point
+ if(px<0||py<0||px>=W||py>=H) return true;
+ const g=grid[(py/T)|0][(px/T)|0];
+ return g===BRICK||g===STEEL||g===WATER;
+}
+function canMove(t,nx,ny){
+ const s=14;
+ // corners
+ const pts=[[nx,ny],[nx+s-1,ny],[nx,ny+s-1],[nx+s-1,ny+s-1]];
+ for(const[px,py]of pts) if(solidAt(px,py)) return false;
+ // tanks
+ for(const o of enemies){ if(o!==t&&o.alive&&o.spawnT<=0&&overlap(nx,ny,s,o.x,o.y,s)) return false;}
+ if(!t.isPlayer&&player.alive&&player.spawnT<=0&&overlap(nx,ny,s,player.x,player.y,s))return false;
+ for(const o of enemies){if(o!==t&&o.alive&&overlap(...))...}
+ return true;
+}
+```
+
+Simplify: build a list of other tanks.
+
+overlap(ax,ay,as,bx,by,bs): ax<bx+bs && bx<ax+as etc.
+
+Tank update:
+
+```js
+function updateTank(t,dt){
+ if(t.spawnT>0){t.spawnT-=dt;return;}
+ let dir=t.dir;
+ if(t.isPlayer){
+   const d=currentDir();
+   if(d!=null){dir=t.dir=d;}
+   if(currentDir()!=null) tryMove(t,dt);
+   if((keys[' ']||touchFire)&&t.cool<=0) fire(t);
+ } else {
+   t.aiT-=dt;
+   if(t.aiT<=0){chooseDir(t);t.aiT=0.6+Math.random()*1.4;}
+   t.shootT-=dt;
+   if(t.shootT<=0){fire(t);t.shootT=1+Math.random()*2;}
+   if(!tryMove(t,dt)) {chooseDir(t);t.aiT=0.6;}
+ }
+ t.cool-=dt;
+}
+function tryMove(t,dt){
+ const[dx,dy]=DIRS[t.dir];
+ const nx=t.x+dx*t.speed*dt, ny=t.y+dy*t.speed*dt;
+ if(canMove(t,nx,ny)){t.x=nx;t.y=ny;return true;}
+ // try axis-aligned? just stop
+ // nudge: snap to grid to help escape
+ return false;
+}
+```
+
+Hmm, if blocked, enemies pick a new direction. But enemies may get stuck in corners; also add a small nudge toward alignment: if blocked, try moving only on the free axis (snap the other coord to nearest half-tile?). Keep it simple: if blocked, don't move; AI reselects on timer. Add: if blocked, try snapping: move x toward nearest aligned position. Let's add a simple assist: when trying to move vertically, if blocked, snap x to nearest multiple of T/2? Might cause jitter. Alternative: allow diagonal sliding: if fully blocked, try moving only on x, then only on y. That helps slide along walls:
+
+```js
+function tryMove(t,dt){
+ const[dx,dy]=DIRS[t.dir];
+ let moved=false;
+ if(canMove(t,t.x+dx*t.speed*dt,t.y+dy*t.speed*dt)){t.x+=dx*t.speed*dt;t.y+=dy*t.speed*dt;moved=true;}
+ else if(dx!==0&&canMove(t,t.x+dx*t.speed*dt,t.y)){t.x+=dx*t.speed*dt;moved=true;}
+ else if(dy!==0&&canMove(t,t.x,t.y+dy*t.speed*dt)){t.y+=dy*t.speed*dt;moved=true;}
+ return moved;
+}
+```
+But dx!==0 implies dy===0 in DIRS. So the axis-slide fallback never fires. Instead, add wall-alignment assist: when moving horizontally, if blocked, snap y toward nearest T/2? Hmm.
+
+Better approach: snap tanks to half-grid when changing direction. Classic Battle City tanks move on an 8px subgrid. Let's do this: when a tank changes direction, align the perpendicular coord to the nearest multiple of 2 (small step). Actually, to make movement smooth through 1-tile gaps, align to tile grid: when direction changes, snap the perpendicular coord to the nearest value that fits (try floor and ceil of (coord-1)/... ).
+
+Simpler: keep free movement; enemies pick random directions frequently, so they wander fine. Add a stuck detector: if enemy hasn't moved much for 1.5 seconds, teleport? No — reselect direction more aggressively. Track lastX,lastY; if no movement for 1 second, chooseDir. That's enough.
+
+Actually, a common trick: when blocked, snap the perpendicular axis toward the nearest tile boundary in the direction of travel. Let's implement:
+
+```js
+else if(!moved){
+  // alignment assist
+  if(dx!==0){
+    const target=Math.round((t.y-1)/(T/2))*(T/2)+1; // hmm
+  }
+}
+```
+Skip; use stuck detection.
+
+Firing:
+
+```js
+function fire(t){
+ if(bullets.some(b=>b.owner===t)) return; // one bullet per tank
+ const[dx,dy]=DIRS[t.dir];
+ bullets.push({x:t.x+7+dx*8-1.5,y:t.y+7+dy*8-1.5,vx:dx*(t.isPlayer?140:ETYPES[t.type].bspd*spdMul),vy:dy*...,fromPlayer:t.isPlayer,owner:t});
+ sfx('shoot');
+}
+```
+spdMul = 1+0.06*(stage-1) for enemies.
+
+Bullet update:
+
+```js
+function updateBullets(dt){
+ for(const b of bullets){
+  b.x+=b.vx*dt;b.y+=b.vy*dt;
+  // bounds
+  if(b.x<0||b.y<0||b.x>W-3||b.y>H-3){b.dead=true;continue;}
+  const tx=(b.x+1.5)/T|0, ty=(b.y+1.5)/T|0;
+  const g=grid[ty][tx];
+  if(g===BRICK){grid[ty][tx]=EMPTY;b.dead=true;explode(b.x,b.y,6);sfx('brick');}
+  else if(g===STEEL){b.dead=true;explode(b.x,b.y,4);sfx('steel');}
+  else if(g===BASE){baseAlive=false;b.dead=true;explode(...big);gameOver();}
+  // bullets clash
+  for(const o of bullets){ if(!o.dead&&!o.fromPlayer===!b.fromPlayer&&Math.abs(o.x-b.x)<5&&Math.abs(o.y-b.y)<5){o.dead=b.dead=true;} }
+  // tanks
+  if(!b.fromPlayer&&player.alive&&player.spawnT<=0&&player.inv<=0&&hit(b,player)){b.dead=true;killPlayer();}
+  if(b.fromPlayer) for(const e of enemies){ if(e.alive&&e.spawnT<=0&&hit(b,e)){b.dead=true;e.alive=false;score+=ETYPES[e.type].pts;explode(e.x+7,e.y+7,14);sfx('boom');}}
+ }
+ bullets=bullets.filter(b=>!b.dead);
+}
+```
+
+Note: invincibility check — bullet hits but no damage? Classic: bullets are absorbed. If inv>0, skip collision entirely (bullet passes through). OK.
+
+killPlayer: explosion, lives--; if lives>0, respawn player after brief delay (set spawnT and reposition), else gameOver.
+
+Respawn: player.x=..., spawnT=1, inv=3.
+
+Enemy spawn:
+
+```js
+spawnTimer-=dt;
+if(spawnTimer<=0&&spawnQueue.length&&enemies.filter(e=>e.alive).length<maxActive){
+ const s=spawnQueue.shift();
+ const[ c,r]=SPAWNS[s.spawn];
+ const e=makeTank(c*T+1,r*T+1,2,false,s.type);
+ e.speed=ETYPES[s.type].spd*spdMul;
+ e.spawnT=1;
+ enemies.push(e);
+ spawnTimer=3;
+}
+```
+
+Level clear: spawnQueue empty && no living enemies → stage++, loadStage.
+
+Base destruction → game over.
+
+Player death: lives--; explosion; if lives>0 respawn (player.alive stays true, spawnT=1.5, inv=3, reposition), else state='over'.
+
+Drawing:
+
+```js
+function draw(){
+ ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+ // tiles under
+ for each tile: draw brick/steel/water
+ // tanks
+ // forest on top
+ // base
+ // bullets
+ // effects
+ // overlays
+}
+```
+
+Base tile: draw as a palace/eagle. Draw a simple eagle: triangle body etc. Or a flag. Let's draw a stylized eagle with polygons; destroyed → gray broken version.
+
+Brick pattern: fill with #b53, then draw darker lines: 2 rows of bricks.
+
+Steel: #999 with inner squares.
+
+Water: #24c with animated light dots based on time.
+
+Forest: dark green with tree circles.
+
+Tank drawing:
+
+```js
+function drawTank(t){
+ if(t.spawnT>0){ // spawn star
+   const f=Math.floor(t.spawnT*10)%2;
+   drawStar(t.x+7,t.y+7, f? ...);
+   return;
+ }
+ const c=t.isPlayer? (t.inv>0&&Math.floor(t.inv*10)%2?'#fff':'#2e8') : ETYPES[t.type].col;
+ // body
+ ctx.save();ctx.translate(t.x+7,t.y+7);ctx.rotate(t.dir*Math.PI/2);
+ // pointing up at dir0
+ ctx.fillStyle=c;
+ ctx.fillRect(-6,-7,3,14); // left tread
+ ctx.fillRect(3,-7,3,14);
+ ctx.fillRect(-3,-5,6,10); // hull
+ ctx.fillStyle= shade; ctx.fillRect(-1,-7,2,8); // barrel
+ ctx.restore();
+}
+```
+Rotation: dir 0 up, 1 right, 2 down, 3 left → rotate dir*90°.
+
+Invincibility blink: skip drawing on alternating frames.
+
+Effects: expanding circle from orange to red, fading.
+
+HUD update: DOM text.
+
+Overlay: menu — title "BATTLE CITY", "PRESS ENTER / TAP TO START", maybe controls hint. Stage — "STAGE n". Over — "GAME OVER", score, tap to restart.
+
+Input:
+
+```js
+addEventListener('keydown',e=>{
+ keys[e.key]=true;
+ if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
+ const d=keyDir(e.key);
+ if(d!=null&&!inputStack.includes(d))inputStack.push(d);
+ if(e.key==='Enter')startOrRestart();
+});
+keyup: remove.
+```
+
+keyDir: ArrowUp/w/W→0 etc.
+
+currentDir(): inputStack[inputStack.length-1] ?? null.
+
+Touch UI: buttons with data-d; on pointerdown push dir; on pointerup remove. Fire button sets touchFire.
+
+Also tap on canvas: startOrRestart.
+
+startOrRestart: if state is menu/over → reset score/lives, stage=1, loadStage(1).
+
+Sound:
+
+```js
+let AC;
+function sfx(kind){
+ try{
+  AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+  const o=AC.createOscillator(),g=AC.createGain();
+  o.connect(g);g.connect(AC.destination);
+  ...
+ }catch(e){}
+}
+```
+Different frequencies: shoot 800→200 quick, boom noise? Use oscillator with frequency ramp. Keep short.
+
+Resize:
+
+```js
+function resize(){
+ const hud=document.getElementById('hud');
+ const availW=innerWidth, availH=innerHeight-(touch?140: hud height);
+ scale=Math.min(availW/W,availH/H);
+ cvs.style.width=W*scale+'px';cvs.style.height=H*scale+'px';
+}
+```
+For mobile, place UI as fixed overlay at bottom corners so the canvas can use full height. Let's do that: touch UI is fixed overlay, canvas centered.
+
+Game loop: requestAnimationFrame, dt capped at 0.05.
+
+Update function per state: 'stage' decrements timer → 'play'. 'play' runs simulation. 'menu'/'over' just draw.
+
+Also animate water via time variable.
+
+Edge case: enemies shouldn't spawn overlapping? Not an issue.
+
+Enemy count display: show remaining (queue + alive) as icons; simple text "EN: n".
+
+Let's write the final code. Also add pause? Skip.
+
+Also add a simple "power": none. OK.
+
+Now let's write it all out, carefully.
+
+Also handle iOS audio unlock: resume AC on first touch.
+
+One more: bullet spawn position — center of tank + offset. Bullet size 3.
+
+hit(b,tank): overlap(b.x,b.y,3,tank.x,tank.y,14).
+
+canMove tank list:
+
+```js
+function canMove(t,nx,ny){
+ const s=14;
+ const x0=nx,y0=ny,x1=nx+s,y1=ny+s;
+ if(x0<0||y0<0||x1>W||y1>H)return false;
+ for(const py of[y0,y1-0.01])for(const px of[x0,x1-0.01]){
+   const g=grid[(py/T)|0][(px/T)|0];
+   if(g===BRICK||g===STEEL||g===WATER)return false;
+ }
+ const others=[];
+ if(!t.isPlayer&&player.alive&&player.spawnT<=0)others.push(player);
+ for(const e of enemies)if(e!==t&&e.alive&&e.spawnT<=0)others.push(e);
+ for(const o of others)if(x0<o.x+s&&o.x<x1&&y0<o.y+s&&o.y<y1)return false;
+ return true;
+}
+```
+
+Stuck detection: t.stuck timer: track distance moved; if moved less than 1px in 1.2s, chooseDir.
+
+Simplify: in enemy update, accumulate t.noMove += dt if !moved, else 0; if noMove>0.8 {chooseDir; noMove=0; aiT=...}.
+
+Player respawn position: same as initial (4*T+1, 14*T+1).
+
+Base coords: base tile at col7, row14 → bx=7*T+8, by=14*T+8.
+
+Base drawing: draw eagle: gold triangle. Let's do:
+
+```js
+function drawBase(){
+ const x=7*T,y=14*T;
+ if(baseAlive){
+  ctx.fillStyle='#d4a017';
+  // simple eagle shape
+  ctx.beginPath();
+  ctx.moveTo(x+8,y+2);ctx.lineTo(x+13,y+12);ctx.lineTo(x+8,y+9);ctx.lineTo(x+3,y+12);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#8b6914';ctx.fillRect(x+5,y+12,6,3);
+ } else {
+  ctx.fillStyle='#555';ctx.fillRect(x+3,y+6,10,9);
+ }
+}
+```
+
+OK. HUD:
+
+```html
+<div id="hud"><span id="hscore"></span><span id="hlives"></span><span id="henemies"></span><span id="hstage"></span></div>
+```
+
+Now let's write the final answer. Also add a brief controls description in the menu.
+
+Touch UI CSS:
+
+```css
+#ui{display:none;position:fixed;inset:0;pointer-events:none}
+#dpad{position:fixed;left:12px;bottom:12px;width:150px;height:150px;pointer-events:auto}
+#dpad button{position:absolute;width:50px;height:50px;...}
+positions: up(50,0),down(50,100),left(0,50),right(100,50)
+#fire{position:fixed;right:16px;bottom:24px;width:70px;height:70px;border-radius:50%;pointer-events:auto}
+```
+
+Button events: pointerdown/pointerup/pointercancel/pointerleave. Also prevent contextmenu.
+
+Show UI if touch: `if('ontouchstart' in window||navigator.maxTouchPoints>0) ui.style.display='block'`.
+
+Also prevent scrolling: touch-action:none on body.
+
+Now let's write it all out.
+
+Double-check enemy fire cooldown and single-bullet rule: bullets.some(b=>b.owner===t) — owner reference persists after enemy dies; bullet's owner might be a dead enemy, that's fine.
+
+Bullet vs bullet clash loop: condition `o!==b && o.fromPlayer!==b.fromPlayer && dist<5`.
+
+gameOver(): state='over', update hi score.
+
+Level clear check in play update: if(!spawnQueue.length && !enemies.some(e=>e.alive)) { stage++; loadStage(stage); }
+
+Also clear bullets on stage load (loadStage does that).
+
+Effects update: t+=dt; remove when t>dur.
+
+explode(x,y,r): effects.push({x,y,r,t:0,dur:0.35}).
+
+Draw effects: radius = r*(t/dur), alpha fade, color orange/yellow.
+
+Draw menu overlay: semi-transparent black rectangle + text. Use ctx font '8px monospace'? Canvas is 240px wide; font size around 10px, textAlign center.
+
+Title screen: big "BATTLE CITY", blinking "PRESS ENTER OR TAP".
+
+OK, let's write the final file.
+
+Also handle the case where the player's bullet hits the base? In the classic, player bullets don't destroy their own base; skip (bullets pass through? or stop). Let's have bullets stop on any wall including base, but only enemy bullets destroy the base. Player bullet hitting base tile: just absorbed.
+
+Let's write it.
+
+One concern: `grid[(py/T)|0]` — py is at most H-0.01, fine.
+
+Enemy shooting only when line of sight? Random is fine.
+
+Final code assembly. Estimated ~350 lines. Let's go.

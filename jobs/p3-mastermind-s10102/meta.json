@@ -1,0 +1,15 @@
+{
+  "profile": "p3",
+  "profile_title": "Профиль 3 — Compact q4lite",
+  "task": "mastermind",
+  "task_title": "Mastermind",
+  "seed": 10102,
+  "status": "fail",
+  "note": "Неверный подсчёт белых кружков: один matched для позиций догадки и секрета",
+  "gen_tps": 58.3,
+  "gen_n": 9762,
+  "reasoning_n": 5720,
+  "prompt_n": 593,
+  "wall_s": 168.3285,
+  "finish": "stop"
+}

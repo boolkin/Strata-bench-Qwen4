@@ -1,0 +1,10 @@
+The user wants a memory (concentration) game in a single HTML file. 4x4 grid, 8 pairs of cards with simple symbols, flip on click, move counter and timer, win condition, mobile-friendly, ideally around 150 lines, not minified but visually clean and modern. Let me write compact but readable code.
+
+Features:
+- 16 cards, 8 symbols (emoji)
+- Flip animation via CSS 3D transform
+- Move counter, timer starts on first flip
+- Win overlay with restart
+- Responsive grid, max-width
+
+Keep it within about 150 lines.

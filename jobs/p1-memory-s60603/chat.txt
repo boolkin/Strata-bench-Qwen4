@@ -1,0 +1,192 @@
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, sans-serif;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    min-height: 100vh;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 16px; padding: 16px; color: #fff;
+  }
+  h1 { font-size: 1.6rem; font-weight: 600; }
+  .stats {
+    display: flex; gap: 24px; font-size: 1rem;
+    background: rgba(255,255,255,.15);
+    padding: 8px 20px; border-radius: 999px;
+    backdrop-filter: blur(6px);
+  }
+  .board {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    width: min(92vw, 420px);
+  }
+  .card {
+    aspect-ratio: 1;
+    perspective: 600px;
+    cursor: pointer;
+  }
+  .card-inner {
+    width: 100%; height: 100%;
+    position: relative;
+    transform-style: preserve-3d;
+    transition: transform .35s;
+  }
+  .card.flipped .card-inner,
+  .card.matched .card-inner { transform: rotateY(180deg); }
+  .face {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 12px;
+    font-size: clamp(1.6rem, 8vw, 2.4rem);
+    backface-visibility: hidden;
+    user-select: none;
+  }
+  .front { background: rgba(255,255,255,.2); border: 2px solid rgba(255,255,255,.35); }
+  .back {
+    background: #fff; color: #333;
+    transform: rotateY(180deg);
+  }
+  .card.matched .back { background: #b9f6ca; }
+  button {
+    border: none; padding: 10px 24px;
+    border-radius: 999px; font-size: 1rem;
+    background: #fff; color: #764ba2;
+    cursor: pointer; font-weight: 600;
+    transition: transform .15s;
+  }
+  button:active { transform: scale(.95); }
+  .overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.6);
+    display: none;
+    align-items: center; justify-content: center;
+  }
+  .overlay.show { display: flex; }
+  .win-box {
+    background: #fff; color: #333;
+    padding: 32px 40px; border-radius: 20px;
+    text-align: center; display: grid; gap: 14px;
+    animation: pop .3s ease;
+  }
+  @keyframes pop { from { transform: scale(.7); opacity: 0; } }
+</style>
+</head>
+<body>
+  <h1>🃏 Мемори</h1>
+  <div class="stats">
+    <span>Ходы: <b id="moves">0</b></span>
+    <span>⏱ <b id="time">0:00</b></span>
+  </div>
+  <div class="board" id="board"></div>
+  <button onclick="init()">Заново</button>
+
+  <div class="overlay" id="overlay">
+    <div class="win-box">
+      <h2>🎉 Победа!</h2>
+      <p id="result"></p>
+      <button onclick="init()">Играть снова</button>
+    </div>
+  </div>
+
+<script>
+const symbols = ['🍎','🚀','🎸','⚽','🌵','🐱','⭐','🍩'];
+const board = document.getElementById('board');
+const movesEl = document.getElementById('moves');
+const timeEl = document.getElementById('time');
+const overlay = document.getElementById('overlay');
+
+let first, lock, moves, matched, timer, seconds, started;
+
+function init() {
+  clearInterval(timer);
+  board.innerHTML = '';
+  overlay.classList.remove('show');
+  first = null; lock = false; moves = 0; matched = 0;
+  seconds = 0; started = false;
+  movesEl.textContent = '0';
+  timeEl.textContent = '0:00';
+
+  const deck = [...symbols, ...symbols]
+    .sort(() => Math.random() - 0.5);
+
+  deck.forEach(sym => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML =
+      `<div class="card-inner">
+         <div class="face front">?</div>
+         <div class="face back">${sym}</div>
+       </div>`;
+    card.onclick = () => flip(card, sym);
+    board.appendChild(card);
+  });
+}
+
+function flip(card, sym) {
+  if (lock || card.classList.contains('flipped')) return;
+  if (!started) { started = true; startTimer(); }
+
+  card.classList.add('flipped');
+
+  if (!first) { first = { card, sym }; return; }
+
+  moves++;
+  movesEl.textContent = moves;
+
+  if (first.sym === sym) {
+    first.card.classList.add('matched');
+    card.classList.add('matched');
+    first = null;
+    if (++matched === symbols.length) win();
+  } else {
+    lock = true;
+    const prev = first;
+    first = null;
+    setTimeout(() => {
+      prev.card.classList.remove('flipped');
+      card.classList.remove('flipped');
+      lock = false;
+    }, 700);
+  }
+}
+
+function startTimer() {
+  timer = setInterval(() => {
+    seconds++;
+    timeEl.textContent =
+      Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  }, 1000);
+}
+
+function win() {
+  clearInterval(timer);
+  document.getElementById('result').textContent =
+    `Ходы: ${moves} · Время: ${timeEl.textContent}`;
+  setTimeout(() => overlay.classList.add('show'), 400);
+}
+
+init();
+</script>
+</body>
+</html>
+```
+
+**Что внутри (~180 строк с пробелами, чистый код):**
+
+- **Поле 4×4** — CSS Grid с `aspect-ratio`, масштабируется под любой экран через `min(92vw, 420px)`
+- **Переворот** — 3D-анимация через `transform: rotateY` и `backface-visibility`
+- **Логика** — сравнение двух карт, блокировка во время анимации несовпадения (700 мс)
+- **Ходы** — считаются на каждую вторую карту
+- **Таймер** — стартует с первого клика, формат `м:сс`
+- **Победа** — оверлей с итогами и кнопкой рестарта
+- **Адаптивность** — размер шрифта символов через `clamp()`, крупные тач-зоны
+
+Просто сохраните как `index.html` и откройте в браузере.

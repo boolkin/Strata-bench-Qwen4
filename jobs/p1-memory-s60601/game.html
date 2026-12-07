@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+* { margin: 0; box-sizing: border-box; }
+body {
+  font-family: system-ui, sans-serif;
+  background: linear-gradient(135deg, #6a85ff, #9b5de5);
+  min-height: 100vh;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 18px; padding: 16px; color: #fff;
+}
+h1 { font-size: 1.7rem; letter-spacing: 2px; }
+.stats { display: flex; gap: 32px; font-size: 1.05rem; }
+.stats b { font-variant-numeric: tabular-nums; }
+.board {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: clamp(6px, 2vw, 12px);
+  width: min(92vw, 440px);
+}
+.card {
+  aspect-ratio: 1;
+  font-size: clamp(26px, 9vw, 46px);
+  border: none; border-radius: 14px;
+  background: rgba(255, 255, 255, .18);
+  color: rgba(255, 255, 255, .65);
+  cursor: pointer;
+  transition: transform .15s, background .25s;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.card:not(.open):hover { transform: scale(1.06); }
+.card.open { background: #fff; }
+.card.done { background: #b9f6ca; }
+.overlay {
+  position: fixed; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .45); backdrop-filter: blur(4px);
+}
+.hidden { display: none; }
+.panel {
+  background: #fff; color: #333;
+  padding: 32px 44px; border-radius: 20px;
+  text-align: center; display: grid; gap: 14px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .3);
+}
+.panel button {
+  border: none; border-radius: 10px; padding: 12px 24px;
+  font-size: 1rem; background: #6a85ff; color: #fff; cursor: pointer;
+}
+.panel button:hover { background: #5570e8; }
+</style>
+</head>
+<body>
+
+<h1>🧠 Мемори</h1>
+<div class="stats">
+  <span>Ходы: <b id="moves">0</b></span>
+  <span>Время: <b id="time">0 с</b></span>
+</div>
+<div class="board" id="board"></div>
+
+<div class="overlay hidden" id="win">
+  <div class="panel">
+    <h2>🎉 Победа!</h2>
+    <p id="result"></p>
+    <button onclick="init()">Играть ещё</button>
+  </div>
+</div>
+
+<script>
+const symbols = ['🍎', '🍌', '🍇', '🍒', '🍋', '🥝', '🍑', '🍓'];
+const board = document.getElementById('board');
+const movesEl = document.getElementById('moves');
+const timeEl = document.getElementById('time');
+let first = null, lock = false, moves = 0, found = 0, timer = null, sec = 0;
+
+function update() {
+  movesEl.textContent = moves;
+  timeEl.textContent = sec + ' с';
+}
+
+function init() {
+  clearInterval(timer);
+  timer = null; first = null; lock = false;
+  moves = found = sec = 0;
+  document.getElementById('win').classList.add('hidden');
+  board.innerHTML = '';
+  [...symbols, ...symbols]
+    .sort(() => Math.random() - .5)
+    .forEach(sym => {
+      const card = document.createElement('button');
+      card.className = 'card';
+      card.textContent = '?';
+      card.onclick = () => flip(card, sym);
+      board.appendChild(card);
+    });
+  update();
+}
+
+function flip(card, sym) {
+  if (lock || card.classList.contains('open')) return;
+  if (!timer) timer = setInterval(() => { sec++; update(); }, 1000);
+  card.textContent = sym;
+  card.classList.add('open');
+  if (!first) { first = { card, sym }; return; }
+  moves++;
+  if (first.sym === sym) {
+    card.classList.add('done');
+    first.card.classList.add('done');
+    first = null;
+    if (++found === symbols.length) win();
+  } else {
+    lock = true;
+    const prev = first.card;
+    first = null;
+    setTimeout(() => {
+      [card, prev].forEach(c => { c.textContent = '?'; c.classList.remove('open'); });
+      lock = false;
+    }, 700);
+  }
+  update();
+}
+
+function win() {
+  clearInterval(timer);
+  document.getElementById('result').textContent = `Ходов: ${moves} · Время: ${sec} с`;
+  setTimeout(() => document.getElementById('win').classList.remove('hidden'), 500);
+}
+
+init();
+</script>
+</body>
+</html>

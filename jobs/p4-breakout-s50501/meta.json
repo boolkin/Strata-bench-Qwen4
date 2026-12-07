@@ -1,0 +1,15 @@
+{
+  "profile": "p4",
+  "profile_title": "Профиль 4 — Balanced q4lite",
+  "task": "breakout",
+  "task_title": "Arkanoid / Breakout",
+  "seed": 50501,
+  "status": "pass",
+  "note": "",
+  "gen_tps": 29.8,
+  "gen_n": 6085,
+  "reasoning_n": 2624,
+  "prompt_n": 82,
+  "wall_s": 204.7076,
+  "finish": "stop"
+}

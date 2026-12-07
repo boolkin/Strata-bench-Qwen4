@@ -1,0 +1,15 @@
+{
+  "profile": "p4",
+  "profile_title": "Профиль 4 — Balanced q4lite",
+  "task": "tanks",
+  "task_title": "Tanks",
+  "seed": 30301,
+  "status": "fail",
+  "note": "страница не реагирует (changed=false)",
+  "gen_tps": 28.0,
+  "gen_n": 15737,
+  "reasoning_n": 9159,
+  "prompt_n": 44,
+  "wall_s": 561.477,
+  "finish": "stop"
+}

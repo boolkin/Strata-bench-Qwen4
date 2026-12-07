@@ -1,0 +1,15 @@
+{
+  "profile": "p1",
+  "profile_title": "Профиль 1 — IQ4_XS",
+  "task": "breakout",
+  "task_title": "Arkanoid / Breakout",
+  "seed": 50501,
+  "status": "pass",
+  "note": "Исправлено промптом «шар пролетает сквозь кирпичи. почини»",
+  "gen_tps": 105.5,
+  "gen_n": 4940,
+  "reasoning_n": 1834,
+  "prompt_n": 82,
+  "wall_s": 47.2359,
+  "finish": "stop"
+}

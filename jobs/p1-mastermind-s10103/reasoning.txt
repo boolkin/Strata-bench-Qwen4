@@ -1,0 +1,13 @@
+Create a Mastermind game in a single HTML file. Responsive, mobile-friendly. The history is aligned to the bottom, and the current attempt block is below it, with a control panel at the very bottom.
+
+Let's write clean code with Russian-language comments/UI.
+
+Colors: 6 colors. Secret code: 4 from those 6 colors, with duplicates allowed. Feedback: black = correct position, white = correct color but wrong position.
+
+Implement the hints correctly (standard algorithm).
+
+Layout: flex column, 100dvh. The history field is flex:1 with overflow-y auto, content is justify-content: flex-end. The current attempt block. Control panel: 6 circles in a 3+3 grid, on the right two buttons stacked vertically (Проверить, Убрать), and below that a "Новая игра" button.
+
+Win message: display the number of attempts and the correct combination.
+
+Write the code.

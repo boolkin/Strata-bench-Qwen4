@@ -1,0 +1,508 @@
+Вот готовая игра Mastermind в одном файле:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Mastermind</title>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  html, body {
+    height: 100%;
+    font-family: Arial, Helvetica, sans-serif;
+    background: #1e1e2e;
+    color: #eee;
+    overflow: hidden;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    max-width: 500px;
+    margin: 0 auto;
+  }
+
+  /* ================= ИГРОВОЕ ПОЛЕ (ИСТОРИЯ) ================= */
+  #history {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end; /* прижимает попытки к низу */
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .attempt-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #2a2a3e;
+    border-radius: 10px;
+    padding: 6px 10px;
+    animation: appear .25s ease;
+  }
+
+  @keyframes appear {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .attempt-num {
+    width: 22px;
+    text-align: center;
+    font-size: 14px;
+    color: #999;
+    flex-shrink: 0;
+  }
+
+  .attempt-colors {
+    display: flex;
+    gap: 8px;
+    flex: 1;
+  }
+
+  .attempt-hints {
+    display: grid;
+    grid-template-columns: repeat(2, 12px);
+    grid-auto-rows: 12px;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .hint {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #444; /* пустой индикатор */
+  }
+  .hint.black { background: #111; box-shadow: inset 0 0 0 2px #666; }
+  .hint.white { background: #f5f5f5; }
+
+  .circle {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: inset -3px -3px 6px rgba(0,0,0,.35), inset 2px 2px 4px rgba(255,255,255,.25);
+  }
+
+  /* ================= ТЕКУЩАЯ ПОПЫТКА ================= */
+  #current {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 10px;
+    background: #26263a;
+    border-top: 2px solid #3d3d5c;
+    border-bottom: 2px solid #3d3d5c;
+  }
+
+  #current .slot {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: #1a1a28;
+    border: 2px dashed #4a4a6a;
+    transition: transform .15s ease;
+  }
+
+  #current .slot.filled {
+    border: none;
+    box-shadow: inset -3px -3px 6px rgba(0,0,0,.35), inset 2px 2px 4px rgba(255,255,255,.25);
+    animation: pop .2s ease;
+  }
+
+  @keyframes pop {
+    0%   { transform: scale(.5); }
+    70%  { transform: scale(1.15); }
+    100% { transform: scale(1); }
+  }
+
+  /* ================= ПАНЕЛЬ УПРАВЛЕНИЯ ================= */
+  #controls {
+    display: flex;
+    gap: 10px;
+    padding: 10px;
+    background: #1e1e2e;
+  }
+
+  #palette {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    justify-items: center;
+    align-content: center;
+  }
+
+  .color-btn {
+    width: 48px;
+    height: 48px;
+    max-width: 14vw;
+    max-height: 14vw;
+    border-radius: 50%;
+    border: none;
+    cursor: pointer;
+    box-shadow: inset -4px -4px 8px rgba(0,0,0,.35), inset 3px 3px 6px rgba(255,255,255,.25);
+    transition: transform .1s ease;
+  }
+  .color-btn:active { transform: scale(.85); }
+
+  #side-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 120px;
+  }
+
+  .action-btn {
+    flex: 1;
+    border: none;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+    color: #fff;
+    transition: transform .1s ease, opacity .2s;
+  }
+  .action-btn:active { transform: scale(.95); }
+  .action-btn:disabled { opacity: .4; cursor: default; }
+
+  #btn-check { background: #2e8b57; }
+  #btn-clear { background: #8b4a2e; }
+
+  #btn-newgame {
+    margin: 0 10px 10px;
+    padding: 12px;
+    border: none;
+    border-radius: 10px;
+    background: #3d3d6a;
+    color: #fff;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  #btn-newgame:active { transform: scale(.97); }
+
+  /* ================= МОДАЛЬНОЕ ОКНО ================= */
+  #overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.7);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+  }
+  #overlay.show { display: flex; }
+
+  #modal {
+    background: #2a2a3e;
+    border-radius: 16px;
+    padding: 24px;
+    text-align: center;
+    max-width: 320px;
+    width: 85%;
+    animation: pop .3s ease;
+  }
+
+  #modal h2 { margin-bottom: 10px; font-size: 22px; }
+  #modal p { margin-bottom: 14px; color: #ccc; }
+
+  #modal-secret {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  #modal-secret .circle { width: 40px; height: 40px; }
+
+  #modal button {
+    padding: 12px 30px;
+    border: none;
+    border-radius: 10px;
+    background: #2e8b57;
+    color: #fff;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+
+  <!-- Игровое поле с историей -->
+  <div id="history"></div>
+
+  <!-- Блок текущей попытки -->
+  <div id="current">
+    <div class="slot"></div>
+    <div class="slot"></div>
+    <div class="slot"></div>
+    <div class="slot"></div>
+  </div>
+
+  <!-- Панель управления -->
+  <div id="controls">
+    <div id="palette"></div>
+    <div id="side-buttons">
+      <button class="action-btn" id="btn-check">Проверить</button>
+      <button class="action-btn" id="btn-clear">Убрать</button>
+    </div>
+  </div>
+
+  <button id="btn-newgame">Новая игра</button>
+
+  <!-- Модальное окно результата -->
+  <div id="overlay">
+    <div id="modal">
+      <h2 id="modal-title">🎉 Победа!</h2>
+      <p id="modal-text"></p>
+      <div id="modal-secret"></div>
+      <button id="modal-btn">Играть снова</button>
+    </div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+
+  const COLORS = [
+    '#e74c3c', // красный
+    '#3498db', // синий
+    '#2ecc71', // зелёный
+    '#f1c40f', // жёлтый
+    '#9b59b6', // фиолетовый
+    '#e67e22'  // оранжевый
+  ];
+
+  const CODE_LENGTH = 4;
+  const MAX_ATTEMPTS = 10;
+
+  let secretCode = [];
+  let currentGuess = [];
+  let attempts = 0;
+  let gameOver = false;
+
+  // --- Элементы ---
+  const historyEl   = document.getElementById('history');
+  const currentEl   = document.getElementById('current');
+  const paletteEl   = document.getElementById('palette');
+  const btnCheck    = document.getElementById('btn-check');
+  const btnClear    = document.getElementById('btn-clear');
+  const btnNewGame  = document.getElementById('btn-newgame');
+  const overlay     = document.getElementById('overlay');
+  const modalTitle  = document.getElementById('modal-title');
+  const modalText   = document.getElementById('modal-text');
+  const modalSecret = document.getElementById('modal-secret');
+  const modalBtn    = document.getElementById('modal-btn');
+  const slots       = currentEl.querySelectorAll('.slot');
+
+  // --- Создание палитры ---
+  COLORS.forEach(function (color) {
+    const btn = document.createElement('button');
+    btn.className = 'color-btn';
+    btn.style.background = color;
+    btn.addEventListener('click', function () { addColor(color); });
+    paletteEl.appendChild(btn);
+  });
+
+  // --- Генерация секретной комбинации ---
+  function generateSecret() {
+    secretCode = [];
+    for (let i = 0; i < CODE_LENGTH; i++) {
+      secretCode.push(COLORS[Math.floor(Math.random() * COLORS.length)]);
+    }
+  }
+
+  // --- Добавление цвета в текущую попытку ---
+  function addColor(color) {
+    if (gameOver || currentGuess.length >= CODE_LENGTH) return;
+    currentGuess.push(color);
+    renderCurrent();
+  }
+
+  // --- Удаление последнего цвета ---
+  function removeLastColor() {
+    if (gameOver || currentGuess.length === 0) return;
+    currentGuess.pop();
+    renderCurrent();
+  }
+
+  // --- Отрисовка текущей попытки ---
+  function renderCurrent() {
+    slots.forEach(function (slot, i) {
+      if (i < currentGuess.length) {
+        slot.classList.add('filled');
+        slot.style.background = currentGuess[i];
+      } else {
+        slot.classList.remove('filled');
+        slot.style.background = '';
+      }
+    });
+    btnCheck.disabled = (currentGuess.length !== CODE_LENGTH);
+  }
+
+  // --- Подсчёт результатов (чёрные и белые жетоны) ---
+  function evaluate(guess) {
+    const blacks = 0;
+    let black = 0, white = 0;
+    const secretCopy = secretCode.slice();
+    const guessCopy = guess.slice();
+
+    // Чёрные: цвет и позиция совпадают
+    for (let i = 0; i < CODE_LENGTH; i++) {
+      if (guessCopy[i] === secretCopy[i]) {
+        black++;
+        secretCopy[i] = null;
+        guessCopy[i] = null;
+      }
+    }
+    // Белые: цвет есть, но не на своём месте
+    for (let i = 0; i < CODE_LENGTH; i++) {
+      if (guessCopy[i] === null) continue;
+      const idx = secretCopy.indexOf(guessCopy[i]);
+      if (idx !== -1) {
+        white++;
+        secretCopy[idx] = null;
+      }
+    }
+    return { black: black, white: white };
+  }
+
+  // --- Проверка попытки ---
+  function checkGuess() {
+    if (gameOver || currentGuess.length !== CODE_LENGTH) return;
+
+    attempts++;
+    const result = evaluate(currentGuess);
+    addToHistory(currentGuess.slice(), result, attempts);
+
+    if (result.black === CODE_LENGTH) {
+      gameOver = true;
+      showModal(true);
+      return;
+    }
+
+    if (attempts >= MAX_ATTEMPTS) {
+      gameOver = true;
+      showModal(false);
+      return;
+    }
+
+    currentGuess = [];
+    renderCurrent();
+  }
+
+  // --- Добавление попытки в историю ---
+  function addToHistory(guess, result, num) {
+    const row = document.createElement('div');
+    row.className = 'attempt-row';
+
+    const numEl = document.createElement('div');
+    numEl.className = 'attempt-num';
+    numEl.textContent = num;
+    row.appendChild(numEl);
+
+    const colorsEl = document.createElement('div');
+    colorsEl.className = 'attempt-colors';
+    guess.forEach(function (color) {
+      const c = document.createElement('div');
+      c.className = 'circle';
+      c.style.background = color;
+      colorsEl.appendChild(c);
+    });
+    row.appendChild(colorsEl);
+
+    const hintsEl = document.createElement('div');
+    hintsEl.className = 'attempt-hints';
+    const total = result.black + result.white;
+    for (let i = 0; i < CODE_LENGTH; i++) {
+      const h = document.createElement('div');
+      h.className = 'hint' + (i < result.black ? ' black' : i < total ? ' white' : '');
+      hintsEl.appendChild(h);
+    }
+    row.appendChild(hintsEl);
+
+    historyEl.appendChild(row);
+    // Автопрокрутка к последней попытке
+    historyEl.scrollTop = historyEl.scrollHeight;
+  }
+
+  // --- Модальное окно ---
+  function showModal(won) {
+    modalTitle.textContent = won ? '🎉 Победа!' : '💀 Игра окончена';
+    modalText.textContent = won
+      ? 'Вы угадали комбинацию за ' + pluralAttempts(attempts) + '!'
+      : 'Вы исчерпали все ' + MAX_ATTEMPTS + ' попыток.';
+
+    modalSecret.innerHTML = '';
+    secretCode.forEach(function (color) {
+      const c = document.createElement('div');
+      c.className = 'circle';
+      c.style.background = color;
+      modalSecret.appendChild(c);
+    });
+
+    overlay.classList.add('show');
+  }
+
+  function pluralAttempts(n) {
+    const mod10 = n % 10, mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return n + ' попытк' + (n === 1 ? 'у' : '');
+    return n + ' попыток';
+  }
+
+  // --- Новая игра ---
+  function newGame() {
+    generateSecret();
+    currentGuess = [];
+    attempts = 0;
+    gameOver = false;
+    historyEl.innerHTML = '';
+    renderCurrent();
+    overlay.classList.remove('show');
+  }
+
+  // --- Обработчики ---
+  btnCheck.addEventListener('click', checkGuess);
+  btnClear.addEventListener('click', removeLastColor);
+  btnNewGame.addEventListener('click', newGame);
+  modalBtn.addEventListener('click', newGame);
+
+  // Старт
+  newGame();
+})();
+</script>
+</body>
+</html>
+```
+
+## Как это работает
+
+**Структура экрана (сверху вниз):**
+1. **Игровое поле** (`#history`) — занимает всё доступное пространство, попытки выровнены по низу (`justify-content: flex-end`) и прилипают к нижнему краю. Нумерация: первая попытка сверху, последняя снизу.
+2. **Блок текущей попытки** (`#current`) — 4 слота, заполняющиеся по порядку при клике на цвета.
+3. **Панель управления** — 6 цветных кругов (сетка 3+3) слева, справа кнопки «Проверить» и «Убрать» друг под другом, внизу кнопка «Новая игра».
+
+**Логика игры:**
+- Секретная комбинация — 4 цвета из 6, повторы разрешены.
+- **«Убрать»** удаляет последний добавленный цвет.
+- Кнопка **«Проверить»** активна только при заполненных 4 слотах.
+- **Чёрный кружок** — цвет на своём месте, **белый** — цвет есть, но не на той позиции (подсчёт по стандартному алгоритму Mastermind, корректно обрабатывает повторы).
+- Победа — сообщение с количеством попыток и показом правильной комбинации. Лимит — 10 попыток.
+- История автоматически прокручивается к последней попытке.
+
+**Адаптивность:** используется `100dvh`, круги палитры масштабируются через `max-width: 14vw`, отключён zoom при двойном тапе — удобно играть на телефоне. Просто сохраните код в файл `mastermind.html` и откройте в браузере.

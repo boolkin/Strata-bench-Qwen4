@@ -1,0 +1,209 @@
+The user is asking for a Breakout game in a single HTML file using CSS and JS. Requirements: paddle, ball, bricks, 3 lives, score, win when all bricks are destroyed, controls via arrow keys, mouse, and touch on mobile.
+
+Let me write a complete, polished single-file game in Russian (since the question is in Russian). Canvas-based, responsive, with keyboard/mouse/touch controls.
+
+Features:
+- Canvas game
+- Paddle controlled by arrow keys, mouse movement, touch drag
+- Ball bounces off walls, paddle, and bricks
+- Rows of bricks, score per brick
+- 3 lives, lose a life when the ball falls
+- Win screen when all bricks are destroyed
+- Restart button
+- Score display, lives display
+- Maybe also add a start/pause via spacebar
+
+Let me write clean code.
+
+Design: dark background, nice colors, gradient bricks. Canvas size probably logical 800x600, scaled with CSS to fit the screen. Handle devicePixelRatio? Keep it simple: fixed canvas 800x600, CSS max-width 100%.
+
+Controls:
+- ArrowLeft/ArrowRight: move the paddle (with velocity)
+- mousemove on canvas: set paddle's x
+- touchmove: set paddle's x (preventDefault to prevent scrolling)
+
+Game state: 'start', 'playing', 'ball on paddle?' — keep it simple: ball launches on click/space/tap, or automatically after losing a life. Let's do this: state 'ready' — ball is on the paddle, launch with space/click/tap. Actually, click is also used for mouse control... mouse move controls the paddle, click launches. That works.
+
+Lives: 3. Ball falls below the bottom edge → lives--, if lives > 0 reset the ball to the paddle, otherwise game over.
+
+Win: all bricks destroyed → win overlay with score, restart button.
+
+Score: +10 per brick, maybe add color-based points too.
+
+Add level? Not required. Just one level, win after all bricks are destroyed.
+
+Let me write the code.
+
+Structure:
+
+HTML: header with score and lives, canvas, overlay div for messages, footer with control hints.
+
+JS:
+- const canvas, ctx
+- Game constants: W=800, H=600
+- paddle: {w:120,h:16,x,y,speed}
+- ball: {x,y,r:8,dx,dy,speed}
+- bricks: grid rows=5, cols=10, brick w/h, top offset, color per row
+- keys object
+- gameLoop via requestAnimationFrame, with delta time or fixed step
+- update: paddle movement via keys, ball movement, collisions
+- Collision with bricks: simple AABB check, determine which side, reflect
+- draw everything
+- HUD update
+- Overlay handling
+
+Ball-brick collision: check circle-rectangle intersection; determine overlap on x and y, reflect accordingly. Simple approach: find the closest point, if distance < r then collision; compute penetration on both axes, reflect on the smaller axis.
+
+Ball-paddle: if ball intersects the top of the paddle and is moving downward, reflect with angle based on hit position.
+
+Speed increases slightly with each brick hit, or after a certain number of hits. Keep it moderate.
+
+Touch: touchmove → compute x relative to canvas scale. Use canvas.getBoundingClientRect to map clientX to canvas coordinates.
+
+Also, tap (touchstart) launches the ball.
+
+Restart: reset bricks, score, lives, ball.
+
+Let me write it.
+
+Overlay: div with message and button, shown/hidden.
+
+Write the final code with Russian comments. Keep it reasonably concise but complete.
+
+Code:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Арканоид</title>
+<style>...</style>
+</head>
+<body>
+<div id="game">
+  <div id="hud">
+    <div>Счёт: <span id="score">0</span></div>
+    <div>Жизни: <span id="lives">❤❤❤</span></div>
+  </div>
+  <canvas id="canvas" width="800" height="600"></canvas>
+  <div id="overlay">
+    <div id="overlayText"></div>
+    <button id="btn">Старт</button>
+  </div>
+  <div id="hint">Управление: ← →, мышь или палец. Пробел/клик — запуск мяча.</div>
+</div>
+<script>...</script>
+</body>
+</html>
+```
+
+JS details:
+
+```js
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const scoreEl = ..., livesEl = ..., overlay = ..., overlayText = ..., btn = ...;
+
+const PADDLE_W=120, PADDLE_H=16;
+const BRICK_ROWS=5, BRICK_COLS=10;
+const BRICK_TOP=60, BRICK_PAD=6, BRICK_H=24;
+const BRICK_W = (W - 20*2 - (BRICK_COLS-1)*BRICK_PAD)/BRICK_COLS; // margin 20
+const COLORS = ['#e74c3c','#e67e22','#f1c40f','#2ecc71','#3498db'];
+
+let paddle, ball, bricks, score, lives, state; // state: 'ready','playing','over','win'
+let keys = {};
+
+function resetGame(){ score=0; lives=3; makeBricks(); resetBall(); state='ready'; updateHUD(); }
+function makeBricks(){ bricks=[]; for r,c: bricks.push({x,y,alive:true,color}) }
+function resetBall(){ paddle={w:PADDLE_W,h:PADDLE_H,x:W/2-PADDLE_W/2,y:H-40}; ball={x:paddle.x+paddle.w/2,y:paddle.y-10,r:9,dx:0,dy:0}; }
+
+function launchBall(){ if(state!=='ready')return; const angle = (-Math.PI/2) + (Math.random()*0.6-0.3); const s=6; ball.dx=Math.cos(angle)*s; ball.dy=Math.sin(angle)*s; state='playing'; }
+```
+
+Update loop:
+
+```js
+function update(){
+  // paddle keys
+  if(keys['ArrowLeft']) paddle.x -= 8;
+  if(keys['ArrowRight']) paddle.x += 8;
+  paddle.x = clamp(0, W-paddle.w);
+  if(state==='ready'){ ball.x = paddle.x+paddle.w/2; ball.y = paddle.y - ball.r - 1; }
+  if(state!=='playing') return;
+  ball.x += ball.dx; ball.y += ball.dy;
+  // walls
+  if(ball.x - r < 0){ball.x=r; ball.dx*=-1;}
+  ...
+  if(ball.y - r < 0){...}
+  // paddle collision
+  if(ball.dy>0 && ball.y+r >= paddle.y && ball.y - r <= paddle.y+paddle.h && ball.x >= paddle.x - r && ball.x <= paddle.x+paddle.w+r){
+     // reflect
+     const hit = (ball.x - (paddle.x+paddle.w/2)) / (paddle.w/2); // -1..1
+     const angle = hit * (Math.PI/3); // max 60 degrees
+     const speed = Math.hypot(ball.dx,ball.dy);
+     ball.dx = Math.sin(angle)*speed;
+     ball.dy = -Math.cos(angle)*speed;
+     ball.y = paddle.y - r - 0.1;
+  }
+  // bottom
+  if(ball.y - r > H){ loseLife(); }
+  // bricks
+  for(const b of bricks){ if(!b.alive) continue;
+     // circle-rect
+     const cx = clamp(ball.x, b.x, b.x+b.w);
+     const cy = clamp(ball.y, b.y, b.y+b.h);
+     const dx = ball.x-cx, dy=ball.y-cy;
+     if(dx*dx+dy*dy <= r*r){
+        b.alive=false; score+=10; updateHUD();
+        // determine reflection: compare penetration
+        // use overlap approach
+        const overlapL = (ball.x + r) - b.x;
+        const overlapR = (b.x + b.w) - (ball.x - r);
+        const overlapT = (ball.y + r) - b.y;
+        const overlapB = (b.y + b.h) - (ball.y - r);
+        const minX = Math.min(overlapL, overlapR);
+        const minY = Math.min(overlapT, overlapB);
+        if(minX < minY) ball.dx *= -1; else ball.dy *= -1;
+        break; // one brick per frame
+     }
+  }
+  if(bricks.every(b=>!b.alive)){ state='win'; showOverlay('Победа! 🎉','Играй ещё'); }
+}
+```
+
+loseLife: lives--; updateHUD; if lives<=0 → state='over', overlay 'Игра окончена'; otherwise state='ready', resetBall().
+
+Draw: background, bricks with rounded corners, paddle with gradient, ball with glow, HUD text on canvas? HUD is in HTML. Also draw the "Нажми пробел..." text when in the ready state.
+
+Input:
+
+```js
+document.addEventListener('keydown', e=>{ keys[e.key]=true; if(e.key===' '){launchBall(); e.preventDefault();} });
+document.addEventListener('keyup', e=> keys[e.key]=false;
+
+function canvasX(clientX){ const rect=canvas.getBoundingClientRect(); return (clientX-rect.left)*(W/rect.width); }
+canvas.addEventListener('mousemove', e=>{ if(state==='ready'||state==='playing') paddle.x = canvasX(e.clientX)-paddle.w/2; clamp; });
+canvas.addEventListener('click', launchBall);
+canvas.addEventListener('touchmove', e=>{ e.preventDefault(); paddle.x = canvasX(e.touches[0].clientX)-paddle.w/2; clamp; }, {passive:false});
+canvas.addEventListener('touchstart', e=>{ e.preventDefault(); paddle.x=...; launchBall(); }, {passive:false});
+```
+
+Overlay button: on click → hide overlay, if state is over/win then resetGame(); otherwise launchBall.
+
+Overlay management: showOverlay(text, btnText). At start: show "Арканоид" + "Старт". Button click: if state==='menu' then resetGame() and launch? Let's do this: the button starts the game → resetGame(), hide overlay, state stays 'ready' waiting for launch. Simpler: on button click, resetGame(); hide overlay; state='ready'.
+
+Actually, let's unify it: overlay states. On load: show "Арканоид — разбей все кирпичи!" with button "Играть". On win/over: show message with button "Заново".
+
+HUD lives: '❤️'.repeat(lives) or '💔'.repeat(3-lives).
+
+Drawing rounded rectangles: use ctx.roundRect if available, otherwise fallback. roundRect is now widely supported; add a small fallback.
+
+Also, speed increases slightly with each brick: speed *= 1.01 capped. Optional; include a small increase.
+
+CSS: dark gradient background, centered flex, canvas max-width 100%, touch-action none on canvas.
+
+Write the final answer with the complete code and a brief explanation. Since the user writes in Russian, respond in Russian.

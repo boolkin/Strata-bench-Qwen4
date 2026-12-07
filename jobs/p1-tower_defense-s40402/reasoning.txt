@@ -1,0 +1,631 @@
+The user is asking for a complete single-file tower defense game. Let me build a comprehensive, polished game with the following:
+
+- Canvas rendering, procedural graphics
+- A winding path
+- 4 tower types with upgrades (e.g., gunner, cannon/aoe, frost/slow, sniper, or laser). Let's do: Arrow (single target, fast), Cannon (AoE), Frost (slow), Laser (continuous beam / high damage single target). Each with 3 upgrade levels.
+- 5 enemy types: grunt, runner (fast), tank (armored), flyer (flying, ignores path? flying moves in a straight line over the path), healer or shielded. Let's do: Grunt, Runner, Armored, Flyer, Healer (or a 5th: "Swarm"?). Requirements: include flying and armored. 5 types: Grunt, Runner, Tank (armored), Flyer, Healer.
+- 20 waves with increasing difficulty, boss every 5 waves (waves 5, 10, 15, 20).
+- Economy: money from kills, tower costs, upgrade costs, sell too if possible.
+- Range preview when placing (show circle on hover).
+- Particle effects: explosions, death particles, muzzle flashes.
+- WebAudio sound effects: procedural (shoot, explosion, hit, enemy death, wave start, place, upgrade, game over, victory).
+- Pause button and 2x speed button.
+- Game over / victory screens.
+- Everything procedural.
+
+Design details:
+
+Grid-based map, e.g., 24x14 cells of 40px = 960x560. Plus a UI sidebar or top bar. Let's make the canvas 960x600, with a top HUD bar drawn on the canvas, or HTML UI. HTML UI is easier for buttons. But keep it single-file; HTML UI is fine.
+
+Path: define waypoints that wind through the grid. Blocks on cells adjacent to the path (cells the path passes through) prevent tower placement. Flying enemies go straight from spawn to exit.
+
+Path waypoints (grid coords), e.g.:
+Start (-1, 3) → (4,3) → (4,10) → (9,10) → (9,3) → (14,3) → (14,12) → (19,12) → (19,6) → (24,6) exit.
+
+Mark path cells by walking between waypoints.
+
+Towers:
+- Arrow: cost 50, fast single-target, moderate damage.
+- Cannon: cost 90, AoE splash, slow.
+- Frost: cost 70, slows enemies in range (aura or projectile). Make it an aura pulse that slows.
+- Laser: cost 120, continuous beam, high DPS, maybe with armor piercing.
+
+Upgrades: 3 levels each (Lv1 base, upgrade to Lv2, Lv3). Each upgrade increases damage/range/rate. Sell for 70%.
+
+Enemies:
+- Grunt: base HP, medium speed.
+- Runner: low HP, fast.
+- Tank: high HP, slow, armor (flat damage reduction).
+- Flyer: medium HP, flying (straight-line path, only certain towers can hit? For simplicity all towers can hit, but flying ignores path — make it so frost can't slow? Keep it simple: everything can target flyers).
+- Healer: heals nearby enemies.
+
+Boss: big HP, armor, appears every 5 waves, maybe heals itself too? Give it high HP and armor.
+
+Armor mechanic: damage -= armor, minimum 1. Laser ignores armor (good synergy).
+
+Waves: procedurally generated from wave number: HP multiplier increases, count increases, composition changes. Wave definition: function buildWave(n) returns a spawn list with delays.
+
+Economy: starting money 220. Kill rewards per type. Wave completion bonus.
+
+UI:
+- Top bar: money, lives, wave, speed button, pause button.
+- Bottom / side: tower selection buttons with costs; selected tower info panel with upgrade/sell.
+- Click a tower to select; show range; upgrade button.
+- Show range preview when hovering while placing.
+
+Sound: WebAudio oscillator-based SFX: shoot (short square wave blip), cannon boom (noise + low sine), laser (sustained sawtooth while firing — maybe throttled), hit, enemy death (descending pitch), coin, wave horn, place, upgrade, game over, victory. Master gain, mute toggle if possible. Resume AudioContext on first interaction.
+
+Particles: simple particle system: {x,y,vx,vy,life,color,size,gravity}. Explosions, death bursts, muzzle flashes, frost pulses.
+
+Game states: menu? Start immediately, or a "Start Wave" button. Let's do: build phase with "Start Wave" button, waves auto-start after delay? Let's do a "Start Next Wave" button; no auto-start. Early call bonus? Keep it simple: manual start button.
+
+Victory after clearing wave 20. Game over at lives 0.
+
+Let's write the code carefully. Structure:
+
+- HTML: canvas, UI divs (top bar, tower bar, side panel), overlay for game over / victory.
+- JS: constants, path setup, classes/factories, game loop with requestAnimationFrame with dt, speed factor, pause.
+
+Let's write the path: grid 24 cols x 14 rows, cell 40. Canvas 960x560. UI above and below as HTML.
+
+Waypoints (in pixels, cell centers):
+Cell coords: define list:
+(-1,3),(4,3),(4,10),(9,10),(9,3),(14,3),(14,12),(19,12),(19,6),(24,6)
+
+Wait, grid height 14 rows (0..13). y=12 is fine. Path cells: compute all cells along segments.
+
+Flying enemies: from entry point (0, 3*40+20) to exit (960, 6*40+20) in a straight line? Straight line from spawn to goal. Or a slight sine wave. Straight is fine.
+
+Enemy movement: ground enemies follow waypoints with distance-based position. Use pathPoints array; enemy has `dist` along path; compute position by accumulating segment lengths. Precompute cumulative lengths.
+
+Targeting: towers target enemy in range — "first" (most progressed) by default. Flying enemies also have a dist along a straight line; simpler: give flyers their own path with the same dist mechanism? We can compute position of flyers along a straight line with the same dist mechanism. Then "most progressed" works for both.
+
+Actually, simpler: give all enemies a `t` = distance traveled along their respective path. Ground path length ~ let's compute. Straight-line flight distance is shorter, so flyers are "faster" in terms of progress — that's fine.
+
+Towers acquire target: iterate enemies, compute distance from tower to enemy position, pick max dist within range.
+
+Projectiles: arrow (fast homing dot), cannon shell (arcing? just homing with splash on impact), laser is an instant beam (draw a line, apply DPS). Frost: pulse every X seconds, slow all in range + small damage.
+
+Slow effect: enemy.slow = {factor, time}. Apply slow with timer.
+
+Healer: heals nearby allies periodically, with a green pulse.
+
+Boss wave: waves 5, 10, 15, 20 include a boss with scaling HP.
+
+Wave composition function:
+
+function waveComp(n):
+entries = []
+count = 6 + n*2
+hpMul = 1 + (n-1)*0.35 + Math.pow(1.1, n)? Let's use hpMul = Math.pow(1.22, n-1) maybe. Balance roughly; can't playtest but pick reasonable values.
+
+Let's define enemy stats:
+- Grunt: hp 60, speed 55 px/s, reward 8, armor 0
+- Runner: hp 35, speed 105, reward 6
+- Tank: hp 220, speed 32, armor 6, reward 20
+- Flyer: hp 55, speed 75, reward 10, flying
+- Healer: hp 90, speed 45, reward 15, heals 10hp/s within 80 radius? Heal pulses.
+- Boss: hp 1200 * scale, speed 26, armor 8, reward 120, big.
+
+HP scaling per wave: mult = 1 + 0.18*(n-1) + 0.02*(n-1)^2? At wave 20: 1+3.42+7.22=11.6x. Grunt 700hp. With upgraded towers, reasonable.
+
+Tower stats (level 1..3):
+Arrow: cost 50; dmg 12/20/34; rate 2.5/s; range 110/125/140; upgrade cost 40/70.
+Cannon: cost 90; dmg 30/55/90 splash radius 45/55/65; rate 0.8/s; range 120/130/145; upgrade 70/120.
+Frost: cost 70; slow 45%/55%/65%; pulse rate 0.8/s; dmg 4/7/12; range 90/105/120; upgrade 55/95.
+Laser: cost 120; dps 22/40/70; range 120/135/150; ignores armor; upgrade 90/150.
+
+Sell: 70% of investment.
+
+Lives: 20. Enemy reaches goal: lives -= (boss ? 5 : 1).
+
+Money: start 200? Let's go 180. Wave bonus: 20 + wave*4.
+
+UI layout:
+- Top bar: ❤ lives, 💰 money, wave x/20, buttons: ▶ Start Wave, ⏸ Pause, ⏩ 2x, 🔊 mute.
+- Bottom bar: tower cards (4), each shows name, cost, colored icon. Click to select for placement; right-click or Esc to cancel.
+- Side panel (or floating): selected tower info: level, dmg, range, upgrade cost button, sell button. Place as HTML panel to the right of canvas? To keep simple, put tower info panel as overlay in top-right of canvas area, or as part of bottom bar. Make a right sidebar 220px: tower shop + selected tower info. Total width 960+220=1180. OK.
+
+Actually simpler: canvas 960x560; container with top bar (HTML), then row: canvas + sidebar (HTML), bottom hint text.
+
+Placement: click tower card → placement mode; mouse move shows ghost tower + range circle; green if valid (not on path, not on occupied cell, enough money), red otherwise. Click to place. Right-click / Esc cancels.
+
+Click existing tower: select, show range + info panel with upgrade/sell.
+
+Game over overlay: div with message + restart button. Same for victory.
+
+Sound via WebAudio:
+
+const AC = new (AudioContext)(); create on first user gesture. Function: beep(freq, dur, type, vol, slideTo). Noise buffer for explosions.
+
+sfx:
+- shoot: square wave 880→ maybe random 700-900, 0.05s, vol 0.05
+- cannon fire: low thud; explosion: noise 0.3s lowpass.
+- laser: while beam active, play a soft sawtooth 200Hz loop? Simpler: play a short zap with throttling every 0.1s. Or create a persistent oscillator per laser tower with gain toggle. Simplest: throttled zap.
+- frost pulse: soft sine 300→150.
+- enemy death: descending triangle 400→80, 0.15s.
+- coin: two quick sines 1200/1600.
+- place: thunk.
+- upgrade: ascending arpeggio.
+- wave start: horn (sawtooth 220, 0.4s).
+- leak: harsh buzzer.
+- game over: descending.
+- victory: ascending arpeggio.
+
+Throttle SFX to avoid overload (e.g., max ~12 per 100ms). Simple: track lastPlay per type with min interval.
+
+Particles: array; spawn functions: explosion(x,y,color,n), deathburst, muzzle.
+
+Also draw floating damage/reward text? Nice touch: "+8" floating text on kill. Add a simple floaters array.
+
+Rendering:
+- Background: grass with subtle checker pattern (procedural, deterministic with (x+y)%2).
+- Path: draw thick rounded polyline in sand color with a dark border. Draw path cells? Easier: stroke the path polyline with lineWidth = cellSize*0.9, round joins.
+- Start/end markers: cave/portal circles.
+- Towers: draw per type with level indicator (small dots or stars).
+- Enemies: colored circles/shapes: grunt = red circle, runner = orange triangle, tank = dark gray square with armor lines, flyer = purple circle with wings (flapping triangles), healer = green circle with cross, boss = big circle with spikes / crown. HP bar above.
+- Effects: laser line, frost pulse ring, projectile.
+- Placement ghost + range circle.
+- Selected tower range circle.
+
+Speed: gameSpeed 1 or 2; dt *= speed. Pause halts updates but keeps drawing.
+
+Wave spawning: wave = { queue: [{type, delay}], timer }. When start pressed, build queue with intervals. Spawn when timer elapses. Wave complete when queue empty and no enemies alive → money bonus, enable next wave button. If wave 20 complete → victory.
+
+Auto next wave? Manual only.
+
+Boss wave: include boss + escort.
+
+Let me write the wave builder:
+
+function buildWave(n){
+  const q=[];
+  const add=(type,count,gap)=>{for(let i=0;i<count;i++)q.push({type,gap});};
+  // base
+  add('grunt', 5+n, 0.9);
+  if(n>=2) add('runner', 2+Math.floor(n*1.2), 0.5);
+  if(n>=3) add('flyer', 1+Math.floor(n*0.8), 0.8);
+  if(n>=4) add('tank', Math.floor(n/2), 1.6);
+  if(n>=6) add('healer', Math.floor(n/4), 2);
+  if(n%5===0) add('boss', n===20?2:Math.ceil(n/10), 3);
+  return q; // each entry gap = seconds after previous spawn
+}
+
+HP multiplier: hpMul(n) = 1 + 0.16*(n-1) + 0.015*(n-1)^2.
+
+Reward scaling: reward * (1 + 0.03*(n-1))? Keep flat to keep economy simple; wave bonus scales.
+
+Economy check: Wave 1: 6 grunts * 8 = 48 + bonus 24 = 72. Start 180 → buy arrow (50) + frost (70) = 120, 60 left. Should be fine.
+
+Enemy leak: remove, lives--, sound.
+
+Healer heal: pulse every 2s, heal allies within 90 by 8% of max? Flat 15*hpMul. Draw green ring.
+
+Tank armor: dmg reduction flat. Laser ignores.
+
+Cannon splash: on hit, damage all enemies within radius (full damage to target, 70% splash?). Keep it: full damage to all within radius — simpler and strong; reduce: target full, others 60%.
+
+Frost slow: enemy.slowT = max(slowT, dur), slowFactor set to tower's value. dur 1.5s.
+
+Enemy update: speed * (slowT>0? 1-slow : 1). dist += spd*dt. If dist >= pathLen → leak.
+
+Ground position: walk segments. Precompute cumulative lengths; function posAt(dist).
+
+Flyer path: straight line from (0, entryY) to (canvasW, exitY)? Flyer entry: spawn at x=-20 at y = path start y, exit at x=W+20 at y = path end y. Straight line. Add slight sine bob for visuals.
+
+Flying enemies also have dist along straight line; pathLenFly = distance.
+
+Targeting "first": compare enemy.dist / enemy.pathLen? Different path lengths — use absolute progress fraction? Use dist directly; flyer path is shorter so it will rarely be targeted first. Use progress = dist/pathLen. Use progress for targeting priority.
+
+Projectile homing: track target enemy; if target dies, continue to last position or expire. Arrow: speed 420; cannon shell: speed 260 with arc visual (scale by sin of progress). Simpler: straight homing.
+
+Laser: tower with target: draw beam, apply dps*dt. Sound throttled.
+
+Frost: no target; pulse timer; on pulse: damage + slow all in range, spawn ring particle.
+
+Tower firing: cooldown -= dt; when <=0 and target: fire, cooldown = 1/rate.
+
+Now UI wiring:
+
+Tower cards: divs with data-type. Click → placing = type (if affordable). Update card selected class.
+
+Canvas mouse: track mx,my; cell = floor. On click: if placing → try to place; else select tower at cell (or deselect).
+
+Right-click: cancel placement / deselect. preventDefault contextmenu.
+
+Upgrade panel: show name, level, stats, upgrade button (cost), sell button. If max level, show "MAX".
+
+Keyboard: 1-4 select tower, Esc cancel, Space pause, F for speed? Add: keys 1..4, Esc, Space pause, S speed. Mention in hint.
+
+Restart: reset all state, easiest via location.reload()? Better to reset properly, but reload is acceptable... For polish, implement reset() that reinitializes state. Let's implement init() that sets everything; restart calls init().
+
+Now let's write the code. Aim for clean, organized. Single file.
+
+Colors:
+- Grass: #2d6a34 / #2a6330 checker? Use base #2f7a3a with alternating #2b7034.
+- Path: #c9a86a border #a8874d.
+- Arrow tower: teal #3ec6c6? Let's do: Arrow = #4fc3f7 (blue), Cannon = #ff9f43 (orange), Frost = #74e0ff... too close. Arrow #58d68d green? Hmm, enemies also colored. Tower colors: Arrow #4aa3ff, Cannon #ff8c42, Frost #9be8ff, Laser #d96bff.
+- Enemies: Grunt #e74c3c, Runner #f39c12, Tank #7f8c8d, Flyer #b07ce8, Healer #2ecc71, Boss #c0392b larger with spikes.
+
+Tower drawing: base circle + turret shape per type + level pips.
+
+Let's write the code.
+
+Key sizes: CELL=40, COLS=24, ROWS=14, W=960, H=560.
+
+Path waypoints (in cell coords, center):
+const WP_CELLS = [[-1,3],[4,3],[4,10],[9,10],[9,3],[14,3],[14,12],[19,12],[19,6],[24,6]];
+Pixels: x = c*40+20, y = r*40+20.
+
+Path cells for blocking: walk cells between consecutive waypoints (inclusive), clamp to grid.
+
+Blocked set: keys "c,r". Also block cells outside? Towers only placeable within grid.
+
+pathLen: sum of segment lengths.
+
+posAt(d): iterate segments.
+
+Enemy definition:
+
+const ETYPES = {
+ grunt:{hp:60,spd:55,armor:0,reward:8,r:11,color:'#e74c3c',lives:1},
+ runner:{hp:34,spd:105,armor:0,reward:6,r:9,color:'#f5a623',lives:1},
+ tank:{hp:230,spd:33,armor:6,reward:20,r:14,color:'#95a5a6',lives:2},
+ flyer:{hp:55,spd:78,armor:0,reward:10,r:10,color:'#b07ce8',flying:true,lives:1},
+ healer:{hp:95,spd:46,armor:2,reward:15,r:11,color:'#2ecc71',heal:true,lives:1},
+ boss:{hp:1300,spd:27,armor:8,reward:150,r:22,color:'#8e2b2b',lives:5,boss:true},
+};
+
+Tower definitions:
+
+const TTYPES = {
+ arrow:{name:'Arrow',cost:50,color:'#4aa3ff',
+   lv:[{dmg:12,rate:2.4,range:110},{dmg:20,rate:2.8,range:125},{dmg:34,rate:3.2,range:140}],
+   up:[40,75]},
+ cannon:{name:'Cannon',cost:90,color:'#ff8c42',
+   lv:[{dmg:32,rate:0.75,range:120,splash:45},{dmg:58,rate:0.85,range:132,splash:55},{dmg:95,rate:0.95,range:145,splash:65}],
+   up:[70,125]},
+ frost:{name:'Frost',cost:70,color:'#9be8ff',
+   lv:[{dmg:5,rate:0.9,range:95,slow:0.4},{dmg:9,rate:1.0,range:110,slow:0.52},{dmg:15,rate:1.1,range:125,slow:0.62}],
+   up:[55,95]},
+ laser:{name:'Laser',cost:120,color:'#d96bff',
+   lv:[{dps:24,range:120},{dps:44,range:135},{dps:78,range:150}],
+   up:[90,155]},
+};
+
+Damage application: function damageEnemy(e, dmg, pierce){ const d = Math.max(1, dmg - (pierce?0:e.armor)); e.hp -= d; ... }
+
+Note: armor applies per hit; laser applies continuous dps*dt (small ticks) — armor per tick would nullify laser; so laser ignores armor (pierce). Cannon splash: others 60%.
+
+Kill: money += reward, particles, sound, remove; if lives... no.
+
+Leak: lives -= e.lives; if lives<=0 game over.
+
+Now game loop:
+
+let last=performance.now();
+function frame(now){ dt=(now-last)/1000; last=now; dt=Math.min(dt,0.05); if(!paused && state==='playing'){ update(dt*speed);} render(); requestAnimationFrame(frame);}
+
+Update: spawner, enemies, towers, projectiles, particles, floaters, healers, wave completion check.
+
+Wave completion: if waveActive && spawnQueue empty && enemies.length===0 → waveActive=false; money += bonus; if wave===20 → victory; else enable start button.
+
+Start button: if !waveActive && wave<20 → wave++, build queue, waveActive=true, horn sound.
+
+Initial state: wave=0, not active.
+
+Rendering details:
+
+Draw grass: for each cell fill with checker. Then path: thick stroke. Then subtle decorations: deterministic random dots/rocks on non-path cells (precompute list at init with seeded random). Use simple seeded RNG (mulberry32).
+
+Path drawing: ctx.lineJoin='round', lineCap='round'; stroke width 34 dark, then 28 light.
+
+Start portal at first on-screen point, end at last.
+
+Enemy HP bar: width 2*r, above.
+
+Slow effect: tint enemy blue / draw snowflake? Draw a blue ring.
+
+Boss: draw spiky circle: polygon.
+
+Flyer: draw shadow below (offset ellipse) and body with flapping wings (sin(t*20)).
+
+Tower drawing:
+- Base: rounded square in dark color.
+- Arrow: circle + barrel line toward target angle.
+- Cannon: circle + thick short barrel.
+- Frost: crystal (diamond) + pulsing glow.
+- Laser: circle + focus; when firing beam.
+- Level pips: small yellow dots at bottom.
+
+Store tower.angle for turret rotation.
+
+Projectile: {x,y,target,spd,dmg,type,splash, pierce}. Update: move toward target position; if within 6+er: impact.
+
+Cannon impact: explosion particles + AoE.
+
+Arrow impact: small spark.
+
+Laser: tower.beamTo = enemy while firing; draw line with glow; particles at hit point occasionally.
+
+Frost pulse: expanding ring particle: type 'ring'.
+
+Particle: {x,y,vx,vy,life,maxLife,size,color,grav,type}.
+
+Floater: {x,y,txt,life,color}.
+
+Sound — write functions:
+
+let actx=null, master;
+function audio(){ if(!actx){actx=new (window.AudioContext||window.webkitAudioContext)(); master=actx.createGain(); master.gain.value=0.5; master.connect(actx.destination);} if(actx.state==='suspended')actx.resume(); }
+Call audio() on first pointerdown.
+
+function tone(f0,f1,dur,type,vol,delay=0){ if(!actx)return; const t=actx.currentTime+delay; const o=actx.createOscillator(), g=actx.createGain(); o.type=type; o.frequency.setValueAtTime(f0,t); o.frequency.exponentialRampToValueAtTime(Math.max(1,f1),t+dur); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(0.0001,t+dur); o.connect(g); g.connect(master); o.start(t); o.stop(t+dur+0.02);}
+
+function noise(dur,vol,freq){ white noise buffer, lowpass filter at freq, gain envelope. }
+
+sfx object with throttling map:
+const lastSfx={}; function throttled(key,min,fn){const t=performance.now(); if(lastSfx[key]&&t-lastSfx[key]<min)return; lastSfx[key]=t; fn();}
+
+sfx.shoot=()=>throttled('shoot',45,()=>tone(760+Math.random()*80,480,0.06,'square',0.04));
+sfx.cannon=()=>{tone(160,60,0.15,'sine',0.25); noise(0.12,0.15,900);}
+sfx.boom=()=>{noise(0.35,0.3,500); tone(120,40,0.3,'sine',0.3);}
+sfx.hit=()=>throttled('hit',60,()=>tone(300,200,0.04,'triangle',0.05));
+sfx.die=()=>throttled('die',60,()=>tone(420,70,0.18,'triangle',0.12));
+sfx.coin=()=>throttled('coin',80,()=>{tone(1100,1100,0.05,'sine',0.08); tone(1500,1500,0.07,'sine',0.08,0.05);});
+sfx.place=()=>tone(220,160,0.12,'square',0.1);
+sfx.upgrade=()=>{tone(440,440,0.07,'square',0.08);tone(660,660,0.07,'square',0.08,0.07);tone(880,880,0.1,'square',0.08,0.14);}
+sfx.wave=()=>{tone(196,196,0.35,'sawtooth',0.12); tone(294,294,0.35,'sawtooth',0.1,0.05);}
+sfx.leak=()=>tone(200,90,0.4,'sawtooth',0.2);
+sfx.laser=()=>throttled('laser',90,()=>tone(1200,300,0.08,'sawtooth',0.03));
+sfx.frost=()=>throttled('frost',100,()=>tone(900,400,0.15,'sine',0.05));
+sfx.over=()=>{...descending}
+sfx.win=()=>{...ascending arpeggio}
+
+Now HTML/CSS: dark theme, centered container. Top bar with status and buttons. Sidebar with shop cards and info panel.
+
+Let me write it all out. Watch out for length, but completeness matters more.
+
+Placement validity: cell in grid, not in blockedPath set, not occupied (towerMap key), money >= cost.
+
+TowerMap: object "c,r" → tower.
+
+Selected tower panel updates via updatePanel() function.
+
+Also show wave preview? Maybe show "Wave n: composition" — skip, keep hint.
+
+Speed button toggles 1x/2x, shows "⏩ 2x" active state. Pause toggles.
+
+Mute button toggles master gain.
+
+Game over overlay: absolutely positioned div over canvas, with stats (waves survived), restart.
+
+Edge cases: enemy removal during projectile targeting — projectile checks target.hp>0 && !target.dead.
+
+Healer heal: every 2.2s, heal allies within 90 by 12*hpMul (not overheal? allow overheal up to max). Green ring particle + cross pulse.
+
+Boss abilities: every 5 waves boss has armor 8+wave. Also boss slow-immune? Give boss slowResist 0.5 (slow effect halved). Nice touch.
+
+Now let's write the final code.
+
+Also draw the path direction arrow? Subtle chevrons? Skip.
+
+Enemy spawn: flyer spawns at (-20, y0), y0 = path start y (row 3). Ground also spawns at path start (dist 0 = first waypoint (-1,3) → x=-20). Good: first waypoint x=-20.
+
+Exit: last waypoint (24,6) → x=980. Flyers exit at (W+20, same y as end).
+
+posAt for ground: precompute pts and cum.
+
+Let's compute path length: segments: (-1,3)→(4,3): 5 cells=200px; (4,3)→(4,10): 7=280; →(9,10):5=200; →(9,3):7=280; →(14,3):5=200; →(14,12):9=360; →(19,12):5=200; →(19,6):6=240; →(24,6):5=200. Total=2160px. Grunt 55px/s → ~39s to traverse. Good.
+
+Flyer path length: from (-20,140) to (980,260): dx=1000, dy=120 → ~1007px. Flyer 78px/s → 13s. Flyers are a real threat. Good.
+
+Tower range vs path: fine.
+
+Now write everything.
+
+Also add "sell" refund and upgrade.
+
+Info panel default text: "Select a tower or choose one to build."
+
+Let's write the code in full.
+
+function init(){ money=180; lives=20; wave=0; enemies=[]; towers=[]; projectiles=[]; particles=[]; floaters=[]; towerMap={}; waveActive=false; state='playing'; placing=null; selected=null; update HUD; }
+
+HUD update function: moneyEl.textContent etc.
+
+Wave button label: "▶ Start Wave 1" etc. Disabled during wave.
+
+Also show enemies remaining? Optional.
+
+Render loop always runs (even paused → draw pause overlay text).
+
+Let's write enemy drawing with rotation? Keep mostly non-rotated shapes.
+
+Tank: rounded square with armor plate lines.
+
+Boss: big circle + rotating spikes + crown? Draw spiky star polygon rotating slowly.
+
+Healer: circle + white cross; when healing, pulse ring.
+
+OK, code:
+
+I'll write ~700 lines. Let's go.
+
+Also handle canvas mouse coords with bounding rect scaling (canvas CSS might scale on small screens; keep fixed size but compute scale just in case).
+
+Placement ghost: draw semi-transparent tower + range circle in green/red.
+
+Also on hover of existing tower (not placing), show its range faintly? Nice: if hoverTower, show range. Add.
+
+Money check on card: dim if unaffordable.
+
+Keyboard: '1'..'4' select; 'Escape' cancel; ' ' pause; 'f' speed.
+
+Write CSS: dark background #14181f, panels #1e2530, accent.
+
+Now produce final answer. Single HTML file. Include brief usage notes after code? Keep prose minimal, provide the file.
+
+Let me write the code carefully to avoid bugs.
+
+Main bug-prone areas:
+- posAt: ensure dist clamped.
+- Targeting uses progress = e.dist/e.pathLen.
+- Projectile removal when target dead: cannon still explodes at last known position; arrow just disappears (or retarget? just disappear with a small spark).
+- Frost tower: no target needed.
+- Laser: needs target each frame; keep beam if target alive and in range.
+
+Tower update:
+t.cool -= dt;
+if type laser: acquire target (keep current if valid); if target: apply damage dps*dt (pierce), t.firing=true, occasionally spawn spark particle, throttled sound.
+else frost: if cool<=0: pulse: enemies in range: damage (non-pierce? frost damage small; armor could nullify — make frost pierce? Frost damage is small; make it pierce to keep slow utility). Slow: e.slowT=1.6; e.slow=Math.max(e.slow, slow) — actually store strongest: e.slowAmt = max(existing while slowT>0, slow). Simpler: e.slow = slow; e.slowT = 1.6. Boss: slow*0.5.
+ cool = 1/rate.
+else: acquire target; if target && cool<=0: fire projectile; cool=1/rate; set angle; muzzle particle; sound.
+
+Enemy update:
+if slowT>0 slowT-=dt.
+spd = base * (slowT>0 ? 1-slow : 1);
+e.dist += spd*dt;
+healer timer.
+if dist>=pathLen: leak.
+if hp<=0: kill (handled in damage function or here). Handle death here: if e.hp<=0 → reward, particles, remove.
+
+damage(e,dmg,pierce) just subtracts; check death in update loop.
+
+Flyer visual bob: drawY = y + sin(time*6+e.seed)*3.
+
+Now wave queue: entries {type, gap}. spawnTimer counts down; when <=0 and queue not empty: spawn head, spawnTimer += head.gap.
+
+Spawn: create enemy with hp scaled by hpMul(wave), reward flat.
+
+hpMul = 1+0.16*(n-1)+0.015*(n-1)**2.
+
+Boss hp: base * (1+0.5*(n/5-1))? Boss uses same mul but boss base is already high; wave 20 mul = 1+3.04+5.415=9.45; boss 1300*9.45 ≈ 12k hp ×2 bosses at wave 20. Might be too much. Let's give boss its own scaling: bossHp = 900 + 380*n? Wave 5: 2800; wave 10: 4700; wave 15: 6600; wave 20: 8500 ×2. Hmm, at wave 20 with 2 bosses, ~24k hp total + escorts. DPS needed: late-game laser lv3 78 dps each, maybe 6-8 towers → ~400-600 dps → 40-60s. Path traversal boss 2160/27=80s. Well OK. Let's set bossHp = 700+330*n → wave 20: 7300. And wave 20 only 1 boss + big escort (n===20?1:...). Actually "boss every 5 waves" — keep 1 boss each; wave 20 boss + 2x escorts. Good: boss count = 1, wave 20 escorts doubled.
+
+Adjust: if(n%5===0) add('boss',1,2); if(n===20) double the counts? Multiply all counts by 1.5 at wave 20. Simplify: counts computed with n; at wave 20 add extra grunts/runners.
+
+Rewards: boss 150.
+
+Wave bonus: 25+5*n.
+
+Total income estimate: wave n enemies ≈ (5+n)+(2+1.2n)+(1+0.8n)+(n/2)+(n/4) ≈ 9.5n+8.5. Average reward ~9 → ~85n + bonus. Cumulative fine for tower purchases.
+
+Starting money 180: arrow+cannon or arrow+frost+... ok.
+
+Lives 20.
+
+Now let's write the final file. Also add a small "wave incoming" banner text? Floater at top center. Skip — horn is enough. Actually add a big fading text "Wave N" via floaters with large size. Nice.
+
+Let's write render order: bg, path, decorations, placement grid highlight?, towers (below enemies? towers on grass, enemies on path — draw towers then enemies then projectiles then beams then particles then floaters), UI overlays (range circles below towers? Draw range circle first then tower).
+
+Beams drawn after enemies.
+
+Time to write.
+
+For decorations: seeded RNG; for each non-path cell, 15% chance to draw a small rock/tuft: tuft = few short lines; rock = gray ellipse. Precompute at init into a decor array {x,y,type}.
+
+Path cells set: walk segments in cell coords; also include cells at corners.
+
+Also block placement on portal cells? They're path cells anyway (x=-1 and 24 are off-grid, so not placeable).
+
+Canvas size: 960x560.
+
+Sidebar HTML:
+
+<aside>
+ <h3>Build</h3>
+ <div id="shop"> cards... </div>
+ <div id="info"></div>
+</aside>
+
+Cards generated in JS from TTYPES.
+
+Card content: color dot, name, cost. Title attribute with description.
+
+Descriptions:
+arrow: "Fast single-target darts."
+cannon: "Splash damage shells."
+frost: "Slows all enemies in range."
+laser: "Beam. Pierces armor."
+
+Info panel when tower selected: name, level, stats list, upgrade button with cost, sell button.
+
+Upgrade click: if money>=up[level-1] && level<3: apply.
+
+OK, let's write it all.
+
+One more: pause overlay drawn on canvas ("PAUSED"). Also game over overlay is HTML.
+
+Also stop input when state!=='playing'.
+
+Let's write the code, final.
+
+function cellKey(c,r){return c+','+r;}
+
+blocked = new Set of keys.
+
+computePathCells(): for each consecutive waypoint pair, step in cell coords (they're axis-aligned), add clamped cells.
+
+Tower placement: mouse cell c=floor(mx/40), r=floor(my/40). Valid if in 0..23, 0..13, !blocked.has, !towerMap.has.
+
+Draw ghost.
+
+Enemy leak: also if flyer reaches end.
+
+Alright, writing the answer. Keep code readable with sections. Estimated ~800 lines total; acceptable.
+
+Double-check tone() exponential ramp: freq must be >0; vol>0. Use setTargetAtTime? Fine.
+
+Noise: create buffer once (0.5s white noise), reuse.
+
+Mute: toggle master.gain 0/0.5.
+
+Now write.
+
+Also 2x speed affects spawn timer (all use dt*speed since update receives scaled dt). Good.
+
+Pause: skip update; render continues; show overlay.
+
+Victory: after wave 20 clear: state='victory', show overlay with sfx.win.
+
+Game over: state='over', overlay, sfx.over.
+
+Restart button → init() + hide overlay.
+
+Also disable start button when state!=='playing'.
+
+Edge: placing tower while paused? Allow, fine.
+
+Let's write the final HTML.
+
+For laser beam draw: gradient? Simple: two lines (wide translucent + thin bright).
+
+Frost ring particle: type:'ring', radius grows: size = start + (1-life/max)*range... store r0, r1.
+
+Particle update: x+=vx*dt etc, life-=dt.
+
+Draw particles: circles with alpha = life/maxLife; ring: stroke circle.
+
+Floaters: y -= 20*dt, life-=dt, alpha.
+
+Muzzle: small flash particles at turret tip.
+
+Explosion: 20 particles orange/yellow + ring.
+
+Death burst: color of enemy.
+
+OK, writing.
+
+const TAU=Math.PI*2.
+
+Tower angle: store; default -PI/2.
+
+Arrow projectile draw: small elongated line in velocity direction.
+
+Cannon shell: circle with trail particles.
+
+Let's finalize numbers and write.
+
+Also show DPS-ish info in tower info panel.
+
+Time to write the final answer. Minimal explanation before/after code.

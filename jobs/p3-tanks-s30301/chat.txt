@@ -1,0 +1,431 @@
+# Battle City Game
+
+Here's a complete Battle City clone in a single HTML file. It features tank combat, destructible brick walls, an AI-driven enemy tank force, base defense, multiple levels, and touch controls for mobile.
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Battle City</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: #111; color: #e8e8e8; font-family: "Segoe UI", Arial, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; touch-action: manipulation; }
+  #hud { display: flex; justify-content: space-between; width: 100%; max-width: 520px; padding: 8px 10px; font-size: 15px; }
+  #hud b { color: #ffd54f; }
+  canvas { display: block; background: #000; border: 2px solid #333; }
+  #controls { display: none; width: 100%; max-width: 520px; margin-top: 10px; }
+  body.touch #controls { display: flex; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .btn { height: 64px; background: #2a2a3a; border: 2px solid #555; border-radius: 10px;
+         color: #ddd; font-size: 22px; display: flex; align-items: center; justify-content: center;
+         user-select: none; cursor: pointer; }
+  .btn:active { background: #4a4a6a; }
+  .fire { grid-column: 1 / -1; background: #c62828; border-color: #ff5252; }
+  .fire:active { background: #e64a4a; }
+  #msg { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; flex-direction: column;
+         align-items: center; justify-content: center; gap: 14px; font-size: 26px; }
+  #msg small { font-size: 15px; color: #999; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <span>Score: <b id="score">0</b></span>
+  <span>Lives: <b id="lives">3</b></span>
+  <span>Level: <b id="level">1</b></span>
+</div>
+<canvas id="cv"></canvas>
+<div id="controls">
+  <div class="pad">
+    <div class="btn" data-dir="0">▲</div>
+    <div class="btn" data-dir="2">▼</div>
+    <div class="btn fire" data-fire="1">FIRE</div>
+    <div class="btn" data-dir="3">◀</div>
+    <div class="btn" data-dir="1">▶</div>
+  </div>
+</div>
+<div id="msg" style="display:none">
+  <div id="msgText"></div>
+  <div class="btn" id="msgBtn">Play</div>
+  <small>Desktop: Arrow keys / WASD to move, Space to fire</small>
+</div>
+
+<script>
+"use strict";
+// ===================== CONSTANTS =====================
+const TILE = 32, N = 13, SIZE = N * TILE;          // 416px board
+const TANK = 2 * TILE;                             // 2x2 tank
+const BULLET = 8;                                  // bullet size
+const PLAYER_SPEED = 2;
+const ENEMY_SPEED  = { fast: 2.5, normal: 1.8, slow: 1.2 };
+
+// ===================== LEVELS =====================
+// '.' empty, 'b' brick, 's' steel, 'w' water
+const LEVELS = [
+  [".............",".............",".............",".............",".............",".............",".............",".............",".............","....bbbb...","....b..b...","....b..b...","....bbbb..."],
+  [".............",".............","...ss.....","....b..b...","..b.....b..",".....b.b...","....b..b...","..b.....b..","...ss.....","....bbbb...","....b..b...","....b..b...","....bbbb..."],
+  [".............",".............","..bbbb...",".....b.b...","...b...b...",".....b.b...","..bbbb...",".....b.b...","...b...b...","....bbbb...","....b..b...","....b..b...","....bbbb..."],
+  [".............","..ss.....","..bbbb...",".....b.b...","...ss.....",".....b.b...","..bbbb...",".....b.b...","..ss.....","....bbbb...","....b..b...","....b..b...","....bbbb..."]
+];
+
+// ===================== STATE =====================
+let levelIdx = 0, lives = 3, score = 0;
+let grid = [];                 // 13x13 tile array
+let player = null, enemies = [], bullets = [], bonuses = [];
+let baseAlive = true;
+let gameState = "menu";        // menu | play | gameover | win
+let frame = 0;
+
+// Base occupies tiles (5,10)-(6,11)
+const BASE_X = 5 * TILE, BASE_Y = 10 * TILE;
+
+// ===================== AUDIO =====================
+let actx = null;
+function beep(freq, dur, type) {
+  if (!actx) return;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type || "square"; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.12, actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+  o.connect(g).connect(actx.destination);
+  o.start(); o.stop(actx.currentTime + dur);
+}
+function initAudio() {
+  try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+}
+
+// ===================== TANKS =====================
+function makeTank(x, y, dir, speed, kind, isPlayer) {
+  return { x, y, dir, speed, kind, isPlayer, alive: true, flash: 0, cooldown: 0 };
+}
+
+function tileAt(px, py) {
+  const c = Math.floor(px / TILE), r = Math.floor(py / TILE);
+  if (c < 0 || c >= N || r < 0 || r >= N) return -1;   // off-board
+  return grid[r][c];
+}
+
+function tankBlocked(t) {
+  // check the 4 corners of the 2x2 tank against tiles
+  const pts = [[t.x, t.y], [t.x + TANK - 1, t.y], [t.x, t.y + TANK - 1], [t.x + TANK - 1, t.y + TANK - 1]];
+  for (const [px, py] of pts) {
+    const v = tileAt(px, py);
+    if (v === 1 || v === 2 || v === 3) return true;    // brick, steel, water block
+  }
+  return false;
+}
+
+function moveTank(t) {
+  const dx = [0, 1, 0, -1][t.dir], dy = [-1, 0, 1, 0][t.dir];
+  const nx = t.x + dx * t.speed, ny = t.y + dy * t.speed;
+  t.x = nx; t.y = ny;
+  if (tankBlocked(t)) { t.x -= dx * t.speed; t.y -= dy * t.speed; }
+  // clamp to board
+  t.x = Math.max(0, Math.min(SIZE - TANK, t.x));
+  t.y = Math.max(0, Math.min(SIZE - TANK, t.y));
+}
+
+function tankHits(t, other) {
+  // simple bounding-box overlap
+  return t.x < other.x + TANK && t.x + TANK > other.x &&
+         t.y < other.y + TANK && t.y + TANK > other.y;
+}
+
+// ===================== BULLETS =====================
+function fire(t) {
+  if (t.cooldown > 0) return;
+  const cx = t.x + TANK / 2 - BULLET / 2, cy = t.y + TANK / 2 - BULLET / 2;
+  const dx = [0, 1, 0, -1][t.dir], dy = [-1, 0, 1, 0][t.dir];
+  bullets.push({ x: cx, y: cy, dx, dy, owner: t, speed: 5, alive: true });
+  t.cooldown = t.isPlayer ? 20 : 40;
+  beep(t.isPlayer ? 880 : 330, 0.08, "square");
+}
+
+function moveBullet(b) {
+  b.x += b.dx * b.speed; b.y += b.dy * b.speed;
+  const v = tileAt(b.x, b.y);
+  if (v === 1) {                                   // brick: destroy one tile
+    const c = Math.floor(b.x / TILE), r = Math.floor(b.y / TILE);
+    grid[r][c] = 0;
+    b.alive = false; beep(220, 0.1, "sawtooth");
+  } else if (v === 2 || v === -1) {                // steel / edge: bullet dies
+    b.alive = false;
+  }
+}
+
+function bulletHitsTank(b, t) {
+  return b.x < t.x + TANK && b.x + BULLET > t.x &&
+         b.y < t.y + TANK && b.y + BULLET > t.y;
+}
+
+// ===================== ENEMY AI =====================
+function enemyAI(e) {
+  // change direction randomly every ~90 frames
+  if (frame % 90 === 0 && Math.random() < 0.5) {
+    e.dir = Math.floor(Math.random() * 4);
+  }
+  // fire randomly
+  if (Math.random() < 0.02) fire(e);
+}
+
+// ===================== SETUP =====================
+function loadLevel() {
+  grid = LEVELS[levelIdx].map(row => row.split("").map(ch =>
+    ch === "." ? 0 : ch === "b" ? 1 : ch === "s" ? 2 : 3));
+  baseAlive = true;
+  bullets = []; bonuses = [];
+  player = makeTank(0, 10 * TILE, 0, PLAYER_SPEED, "player", true);
+  enemies = [];
+  const spawnSpots = [[0, 0], [5, 0], [11, 0]];
+  const kinds = ["fast", "normal", "slow", "fast", "normal"];
+  const count = 4 + levelIdx;                       // 4,5,6,7 enemies
+  for (let i = 0; i < count; i++) {
+    const [c, r] = spawnSpots[i % 3];
+    const kind = kinds[i % kinds.length];
+    const e = makeTank(c * TILE, r * TILE, 2, ENEMY_SPEED[kind], kind, false);
+    e.flash = 60;                                  // spawn flash animation
+    enemies.push(e);
+  }
+  updateHud();
+}
+
+function updateHud() {
+  document.getElementById("score").textContent = score;
+  document.getElementById("lives").textContent = lives;
+  document.getElementById("level").textContent = levelIdx + 1;
+}
+
+// ===================== UPDATE =====================
+function update() {
+  frame++;
+
+  // player movement + firing
+  if (player.alive) {
+    moveTank(player);
+    if (keys.up)    player.dir = 0;
+    if (keys.down)  player.dir = 2;
+    if (keys.left)  player.dir = 3;
+    if (keys.right) player.dir = 1;
+    if (keys.fire)  fire(player);
+  }
+  if (player.cooldown > 0) player.cooldown--;
+
+  // player vs enemies (ramming kills player)
+  for (const e of enemies) {
+    if (e.alive && player.alive && tankHits(player, e)) killPlayer();
+  }
+
+  // enemies
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    if (e.flash > 0) e.flash--;
+    moveTank(e);
+    enemyAI(e);
+    if (e.cooldown > 0) e.cooldown--;
+    // enemy reaching base = game over
+    if (tankHits(e, { x: BASE_X, y: BASE_Y }) && baseAlive) {
+      baseAlive = false;
+      gameOver("BASE DESTROYED!");
+    }
+  }
+
+  // bullets
+  for (const b of bullets) {
+    if (!b.alive) continue;
+    moveBullet(b);
+    if (!b.alive) continue;
+    // hit tanks
+    for (const e of enemies) {
+      if (e.alive && b.owner !== e && bulletHitsTank(b, e)) {
+        e.alive = false; score += 100; updateHud();
+        beep(150, 0.25, "sawtooth");
+        b.alive = false;
+        if (enemies.every(x => !x.alive)) winLevel();
+        break;
+      }
+    }
+    if (player.alive && b.owner !== player && bulletHitsTank(b, player)) {
+      killPlayer(); b.alive = false;
+    }
+    // own bullet can destroy own base!
+    if (b.owner === player && bulletHitsTank(b, { x: BASE_X, y: BASE_Y }) && baseAlive) {
+      baseAlive = false; gameOver("BASE DESTROYED!");
+    }
+  }
+  bullets = bullets.filter(b => b.alive);
+
+  // bonuses: appear randomly, player collects for +1 life
+  if (frame % 600 === 0 && Math.random() < 0.4) {
+    bonuses.push({ x: Math.floor(Math.random() * (N - 2)) * TILE,
+                   y: Math.floor(Math.random() * (N - 2)) * TILE, life: 300 });
+  }
+  for (const b of bonuses) {
+    b.life--;
+    if (player.alive && tankHits(player, b)) { lives++; updateHud(); beep(1200, 0.3, "sine"); }
+  }
+  bonuses = bonuses.filter(b => b.life > 0);
+}
+
+function killPlayer() {
+  beep(120, 0.4, "sawtooth");
+  lives--; updateHud();
+  if (lives <= 0) { gameOver("GAME OVER"); return; }
+  player.x = 0; player.y = 10 * TILE; player.dir = 0; player.flash = 60;
+}
+
+function winLevel() {
+  beep(1000, 0.5, "sine");
+  if (levelIdx < LEVELS.length - 1) { levelIdx++; loadLevel(); }
+  else gameOver("YOU WIN! Final score: " + score);
+}
+
+function gameOver(msg) {
+  gameState = "gameover";
+  showMsg(msg);
+}
+
+// ===================== RENDER =====================
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+
+function drawTank(t, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(t.x, t.y, TANK, TANK);
+  // turret barrel pointing in direction
+  const cx = t.x + TANK / 2, cy = t.y + TANK / 2;
+  const dx = [0, 1, 0, -1][t.dir], dy = [-1, 0, 1, 0][t.dir];
+  ctx.fillStyle = "#222";
+  ctx.fillRect(cx + dx * 10 - 4, cy + dy * 10 - 4, 8, 8);
+}
+
+function render() {
+  ctx.clearRect(0, 0, SIZE, SIZE);
+  // walls
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const v = grid[r][c];
+    if (v === 1) ctx.fillStyle = "#b7422e", ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+    else if (v === 2) ctx.fillStyle = "#9e9e9e", ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+    else if (v === 3) ctx.fillStyle = "#3b7ed", ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+  }
+  // base flag
+  if (baseAlive) {
+    ctx.fillStyle = "#ffd54f";
+    ctx.fillRect(BASE_X, BASE_Y, TANK, TANK);
+    ctx.fillStyle = "#c62828";
+    ctx.fillRect(BASE_X + 8, BASE_Y + 8, TANK - 16, TANK - 16);
+  }
+  // bonuses (gift boxes)
+  for (const b of bonuses) { ctx.fillStyle = "#26a69a"; ctx.fillRect(b.x, b.y, TILE, TILE); }
+  // tanks (with spawn flash)
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    const col = e.kind === "fast" ? "#e53939" : e.kind === "slow" ? "#1e88e5" : "#43a04d";
+    if (e.flash > 0 && e.flash % 6 < 3) { ctx.fillStyle = "#fff"; ctx.fillRect(e.x, e.y, TANK, TANK); }
+    else drawTank(e, col);
+  }
+  if (player.alive) {
+    if (player.flash > 0 && player.flash % 6 < 3) { ctx.fillStyle = "#fff"; ctx.fillRect(player.x, player.y, TANK, TANK); }
+    else drawTank(player, "#fdd835");
+    if (player.flash > 0) player.flash--;
+  }
+  // bullets
+  ctx.fillStyle = "#fff";
+  for (const b of bullets) ctx.fillRect(b.x, b.y, BULLET, BULLET);
+}
+
+// ===================== LOOP =====================
+function loop() {
+  if (gameState === "play") { update(); render(); }
+  requestAnimationFrame(loop);
+}
+
+// ===================== CONTROLS =====================
+const keys = { up: false, down: false, left: false, right: false, fire: false };
+
+window.addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (k === "arrowup" || k === "w") keys.up = true;
+  if (k === "arrowdown" || k === "s") keys.down = true;
+  if (k === "arrowleft" || k === "a") keys.left = true;
+  if (k === "arrowright" || k === "d") keys.right = true;
+  if (k === " " || k === "space") { keys.fire = true; e.preventDefault(); }
+});
+window.addEventListener("keyup", e => {
+  const k = e.key.toLowerCase();
+  if (k === "arrowup" || k === "w") keys.up = false;
+  if (k === "arrowdown" || k === "s") keys.down = false;
+  if (k === "arrowleft" || k === "a") keys.left = false;
+  if (k === "arrowright" || k === "d") keys.right = false;
+  if (k === " " || k === "space") keys.fire = false;
+});
+
+// touch controls: direction buttons set dir on press; fire button fires
+document.querySelectorAll("[data-dir]").forEach(el => {
+  el.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    keys.up = keys.down = keys.left = keys.right = false;
+    const d = +el.dataset.dir;
+    if (d === 0) keys.up = true; else if (d === 2) keys.down = true;
+    else if (d === 3) keys.left = true; else keys.right = true;
+  });
+  el.addEventListener("pointerup", e => {
+    const d = +el.dataset.dir;
+    if (d === 0) keys.up = false; else if (d === 2) keys.down = false;
+    else if (d === 3) keys.left = false; else keys.right = false;
+  });
+});
+const fireBtn = document.querySelector("[data-fire]");
+fireBtn.addEventListener("pointerdown", e => { e.preventDefault(); keys.fire = true; fire(player); });
+fireBtn.addEventListener("pointerup",   e => { keys.fire = false; });
+
+// mobile detection
+if ("ontouchstart" in window || navigator.maxTouchPoints > 0)
+  document.body.classList.add("touch");
+
+// responsive canvas sizing
+function fitCanvas() {
+  const w = Math.min(window.innerWidth - 20, SIZE);
+  cv.width = cv.height = SIZE;                 // fixed logical size
+  cv.style.width = w + "px"; cv.style.height = w + "px";
+}
+window.addEventListener("resize", fitCanvas);
+fitCanvas();
+
+// ===================== MESSAGES =====================
+function showMsg(text) {
+  const m = document.getElementById("msg");
+  m.style.display = "flex";
+  document.getElementById("msgText").textContent = text;
+}
+document.getElementById("msgBtn").addEventListener("click", () => {
+  initAudio();
+  document.getElementById("msg").style.display = "none";
+  lives = 3; score = 0; levelIdx = 0;
+  gameState = "play";
+  loadLevel();
+  loop();
+});
+
+// start at menu
+showMsg("BATTLE CITY — press Play to start");
+</script>
+</body>
+</html>
+```
+
+## How it works
+
+**Gameplay** — You control a yellow tank at the bottom-left. Destroy green/red/blue enemy tanks (100 points each) while protecting your base at the bottom-center. If an enemy reaches the base — or your own stray bullet hits it — you lose. Clear all enemies to advance through 4 levels of increasing difficulty and enemy count.
+
+**Map system** — A 13×13 tile grid with three wall types: **bricks** (destructible by bullets), **steel** (indestructible), and **water** (blocks tanks but not bullets).
+
+**Enemy AI** — Enemies roam randomly, change direction periodically, and fire on random timers. Fast red tanks move quickest; slow blue tanks are the toughest to dodge.
+
+**Controls**
+- **Desktop:** Arrow keys or WASD to move, Space to fire.
+- **Mobile:** A touch D-pad appears automatically on touch devices, with a dedicated fire button.
+
+**Extras** — Random bonus boxes grant extra lives; simple Web Audio beeps for firing, explosions, and wall destruction; the canvas scales to fit any screen while keeping fixed 416px game logic.
+
+Just save it as an `.html` file and open it in any browser — no external dependencies required.

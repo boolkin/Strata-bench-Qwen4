@@ -1,0 +1,422 @@
+# Battle City — Single File Game
+
+Here's a complete Battle City clone in one HTML file. It features destructible brick walls, indestructible steel, water, a defendable base, 3 enemy types, waves, lives, score, sound effects, keyboard controls (arrows/WASD + Space), and on-screen touch controls on mobile.
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Battle City</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#101010;color:#eee;font-family:'Courier New',monospace;overflow:hidden;touch-action:none}
+#wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:6px}
+#hud{width:min(94vw,calc(100vh - 230px));width:min(94vw,calc(100dvh - 230px));min-width:280px;display:flex;justify-content:space-between;font-size:14px;letter-spacing:1px}
+#stage{width:min(94vw,calc(100vh - 230px));width:min(94vw,calc(100dvh - 230px));aspect-ratio:1/1}
+canvas{width:100%;height:100%;display:block;background:#000;border:2px solid #444}
+#controls{display:none;width:min(94vw,520px);justify-content:space-between;align-items:center;padding:4px 8px;user-select:none}
+body.touch #controls{display:flex}
+#dpad{display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(3,56px);gap:4px}
+#dpad div{display:flex;align-items:center;justify-content:center;font-size:22px;color:#ccc;background:#222;border:1px solid #444;border-radius:8px}
+#dpad div:active{background:#3a3a3a}
+#up{grid-area:1/2}#left{grid-area:2/1}#right{grid-area:2/3}#down{grid-area:3/2}
+#fire{width:84px;height:84px;border-radius:50%;background:#7a1f1f;border:2px solid #c44;color:#fff;font-size:16px;font-family:inherit}
+#fire:active{background:#a33}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hud">
+    <span>SCORE <b id="hScore">0</b></span>
+    <span>WAVE <b id="hWave">1</b></span>
+    <span>FOE <b id="hFoes">0</b></span>
+    <span>LIVES <b id="hLives">3</b></span>
+  </div>
+  <div id="stage"><canvas id="c"></canvas></div>
+  <div id="controls">
+    <div id="dpad">
+      <div id="up">▲</div><div id="left">◀</div><div id="right">▶</div><div id="down">▼</div>
+    </div>
+    <button id="fire">FIRE</button>
+  </div>
+</div>
+<script>
+"use strict";
+const TILE=24, GRID=13, W=TILE*GRID, H=TILE*GRID, TS=20;
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const DPR=Math.min(window.devicePixelRatio||1,2);
+cv.width=W*DPR; cv.height=H*DPR; ctx.scale(DPR,DPR);
+
+const MAPSTR=[
+".............",
+".BB.BB.BB.BB.",
+".BB.BB.BB.BB.",
+".BB.BB...BB.B",
+"......S......",
+"BB.BB.S.S.BB.",
+"BB.BB...S.BB.",
+"......S......",
+".BB.BB.W.BB.B",
+".BB.BB.WB.BB.",
+".BB.BB...BB.B",
+".....BBB.....",
+".....BHB....."
+];
+const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];
+const SPAWNS=[[0,0],[6,0],[12,0]];
+const ETYPES={
+  n:{color:'#c9c93a',track:'#8a8a22',tur:'#eeee88',speed:1.0,hp:1,power:1,score:100},
+  f:{color:'#3ec25a',track:'#227a38',tur:'#aaffbb',speed:1.9,hp:1,power:1,score:200},
+  h:{color:'#d84a3a',track:'#8a2a20',tur:'#ffaa99',speed:0.8,hp:2,power:2,score:300}
+};
+let baseC=6, baseR=12;
+MAPSTR.forEach((row,r)=>{const i=row.indexOf('H'); if(i>=0){baseR=r;baseC=i;}});
+
+let grid=null, player=null, enemies=[], bullets=[], booms=[], spawnQueue=[];
+let spawnTimer=0, waveTimer=0;
+let state='menu', wave=1, score=0, lives=3, time=0;
+
+const hScore=document.getElementById('hScore'), hWave=document.getElementById('hWave'),
+      hFoes=document.getElementById('hFoes'), hLives=document.getElementById('hLives');
+
+/* ---------- audio ---------- */
+let AC=null;
+function initAudio(){
+  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
+  if(AC&&AC.state==='suspended')AC.resume();
+}
+function beep(f,d,type,v){
+  if(!AC)return;
+  try{
+    const o=AC.createOscillator(), g=AC.createGain();
+    o.type=type||'square'; o.frequency.value=f; g.gain.value=v||0.06;
+    o.connect(g); g.connect(AC.destination); o.start();
+    g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+d);
+    o.stop(AC.currentTime+d);
+  }catch(e){}
+}
+
+/* ---------- setup ---------- */
+function resetBoard(){ grid=MAPSTR.map(row=>row.split('').map(ch=>ch==='.'?null:ch)); }
+function startWave(){
+  resetBoard();
+  enemies=[]; bullets=[]; booms=[]; spawnQueue=[];
+  const n=Math.min(5+wave*2,13);
+  for(let i=0;i<n;i++){
+    const r=Math.random();
+    spawnQueue.push(r<0.55?'n':r<0.85?'f':'h');
+  }
+  spawnTimer=0.5; waveTimer=0;
+  player={x:2,y:12*TILE+2,size:TS,dir:0,speed:1.7,hp:1,power:1,cool:0,alive:true,
+          invuln:3,respawn:0,color:'#d8d84a',track:'#8a8a22',tur:'#ffffaa',isPlayer:true};
+}
+function startGame(){ wave=1; score=0; lives=3; startWave(); state='playing'; }
+
+function spawnEnemy(){
+  const order=[0,1,2].sort(()=>Math.random()-0.5);
+  for(const i of order){
+    const c=SPAWNS[i][0], r=SPAWNS[i][1], x=c*TILE+2, y=r*TILE+2;
+    if(!enemies.some(e=>Math.abs(e.x-x)<TS&&Math.abs(e.y-y)<TS)){
+      const type=spawnQueue.shift(), d=ETYPES[type];
+      enemies.push({x,y,size:TS,dir:2,speed:d.speed,hp:d.hp,power:d.power,cool:1,think:0,
+        invuln:1.5,color:d.color,track:d.track,tur:d.tur,score:d.score,type});
+      return;
+    }
+  }
+}
+
+/* ---------- collision ---------- */
+function solidPx(px,py){
+  if(px<0||py<0||px>=W||py>=H)return true;
+  const t=grid[Math.floor(py/TILE)][Math.floor(px/TILE)];
+  return t==='B'||t==='S'||t==='W'||t==='H';
+}
+function blocked(x,y,s){
+  const e=s-0.1;
+  return solidPx(x,y)||solidPx(x+e,y)||solidPx(x,y+e)||solidPx(x+e,y+e)
+      ||solidPx(x+s/2,y)||solidPx(x+s/2,y+e)||solidPx(x,y+s/2)||solidPx(x+e,y+s/2);
+}
+function tankBlocked(t,x,y){
+  if(blocked(x,y,t.size))return true;
+  const all=player?[player,...enemies]:enemies;
+  for(const o of all){
+    if(o===t)continue;
+    if(o.isPlayer&&!o.alive)continue;
+    if(x<o.x+o.size&&x+t.size>o.x&&y<o.y+o.size&&y+t.size>o.y)return true;
+  }
+  return false;
+}
+function moveTank(t,dt){
+  const d=DIRS[t.dir], sp=t.speed*dt*60;
+  const nx=t.x+d[0]*sp, ny=t.y+d[1]*sp;
+  if(tankBlocked(t,nx,ny))return false;
+  t.x=nx; t.y=ny; return true;
+}
+function setDir(t,dir){
+  if(dir===t.dir)return;
+  if(dir===0||dir===2){
+    const snapped=Math.round((t.x+t.size/2)/TILE)*TILE-t.size/2;
+    if(Math.abs(snapped-t.x)<10&&!tankBlocked(t,snapped,t.y))t.x=snapped;
+  }else{
+    const snapped=Math.round((t.y+t.size/2)/TILE)*TILE-t.size/2;
+    if(Math.abs(snapped-t.y)<10&&!tankBlocked(t,t.x,snapped))t.y=snapped;
+  }
+  t.dir=dir;
+}
+
+/* ---------- combat ---------- */
+function boom(x,y,r){ booms.push({x,y,r,t:0,max:0.45}); }
+function fire(t){
+  const d=DIRS[t.dir];
+  bullets.push({x:t.x+t.size/2+d[0]*(t.size/2+3),y:t.y+t.size/2+d[1]*(t.size/2+3),
+    vx:d[0]*4.2,vy:d[1]*4.2,owner:t,power:t.power||1,dead:false});
+  beep(t.isPlayer?880:440,0.07,'square',0.05);
+}
+function hitRect(b,t){ return b.x>t.x-2&&b.x<t.x+t.size+2&&b.y>t.y-2&&b.y<t.y+t.size+2; }
+function hitBrick(b){
+  b.dead=true; beep(150,0.07,'square',0.06);
+  const cr=Math.floor(b.y/TILE), cc=Math.floor(b.x/TILE);
+  for(let r=cr-1;r<=cr+1;r++)for(let c=cc-1;c<=cc+1;c++){
+    if(grid[r]&&grid[r][c]==='B'){
+      const dx=c*TILE+TILE/2-b.x, dy=r*TILE+TILE/2-b.y;
+      if(dx*dx+dy*dy<18*18)grid[r][c]=null;
+    }
+  }
+  boom(b.x,b.y,10);
+}
+function killPlayer(){
+  boom(player.x+player.size/2,player.y+player.size/2,28);
+  beep(70,0.5,'sawtooth',0.2);
+  player.alive=false; lives--;
+  if(lives<0)state='gameover'; else player.respawn=2;
+}
+
+/* ---------- update ---------- */
+function updatePlayer(dt){
+  if(!player.alive){
+    player.respawn-=dt;
+    if(player.respawn<=0){
+      player.x=2; player.y=12*TILE+2; player.dir=0;
+      player.alive=true; player.invuln=3; player.cool=0;
+    }
+    return;
+  }
+  player.invuln=Math.max(0,player.invuln-dt);
+  player.cool=Math.max(0,player.cool-dt);
+  let d=-1;
+  if(keys.up)d=0; else if(keys.right)d=1; else if(keys.down)d=2; else if(keys.left)d=3;
+  if(d>=0){ if(d!==player.dir)setDir(player,d); moveTank(player,dt); }
+  if(keys.fire&&player.cool<=0&&bullets.filter(b=>b.owner===player&&!b.dead).length<2){
+    fire(player); player.cool=0.45;
+  }
+}
+function updateEnemy(e,dt){
+  e.invuln=Math.max(0,e.invuln-dt);
+  e.cool-=dt; e.think-=dt;
+  if(e.think<=0){
+    e.think=0.6+Math.random()*1.6;
+    if(Math.random()<0.45){
+      const dx=(baseC*TILE+TILE/2)-(e.x+e.size/2), dy=(baseR*TILE+TILE/2)-(e.y+e.size/2);
+      e.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?1:3):(dy>0?2:0);
+    }else e.dir=Math.floor(Math.random()*4);
+  }
+  if(!moveTank(e,dt))e.think=0;
+  if(e.cool<=0&&Math.random()<0.05){ fire(e); e.cool=1.4+Math.random()*1.6; }
+}
+function updateBullets(dt){
+  for(const b of bullets){
+    if(b.dead)continue;
+    const steps=3, sx=b.vx*dt*60/steps, sy=b.vy*dt*60/steps;
+    for(let i=0;i<steps&&!b.dead;i++){
+      b.x+=sx; b.y+=sy;
+      if(b.x<2||b.x>W-2||b.y<2||b.y>H-2){b.dead=true;boom(b.x,b.y,8);break;}
+      const c=Math.floor(b.x/TILE), r=Math.floor(b.y/TILE);
+      const t=grid[r]&&grid[r][c];
+      if(t==='B'){hitBrick(b);break;}
+      if(t==='S'){
+        if(b.power>=2){grid[r][c]=null;boom(b.x,b.y,12);}else boom(b.x,b.y,8);
+        beep(200,0.06); b.dead=true; break;
+      }
+      if(t==='H'){
+        b.dead=true; boom(b.x,b.y,30); beep(60,0.6,'sawtooth',0.2);
+        state='gameover'; break;
+      }
+      if(b.owner.isPlayer){
+        for(const e of enemies){
+          if(e.invuln<=0&&hitRect(b,e)){
+            b.dead=true; e.hp--;
+            if(e.hp<=0){
+              boom(e.x+e.size/2,e.y+e.size/2,26);
+              beep(90,0.35,'sawtooth',0.15);
+              score+=e.score;
+              enemies=enemies.filter(x=>x!==e);
+            }else beep(300,0.08);
+            break;
+          }
+        }
+      }else if(player.alive&&player.invuln<=0&&hitRect(b,player)){
+        b.dead=true; killPlayer();
+      }
+    }
+  }
+}
+function update(dt){
+  booms.forEach(b=>b.t+=dt);
+  booms=booms.filter(b=>b.t<b.max);
+  if(state==='menu'||state==='gameover'){
+    if(keys.fire){keys.fire=0; startGame();}
+    return;
+  }
+  if(waveTimer>0){
+    waveTimer-=dt;
+    if(waveTimer<=0){wave++; startWave();}
+    return;
+  }
+  spawnTimer-=dt;
+  if(spawnQueue.length&&enemies.length<4&&spawnTimer<=0){spawnEnemy(); spawnTimer=2.2;}
+  updatePlayer(dt);
+  for(const e of enemies)updateEnemy(e,dt);
+  updateBullets(dt);
+  for(let i=0;i<bullets.length;i++)for(let j=i+1;j<bullets.length;j++){
+    const a=bullets[i],b=bullets[j];
+    if(!a.dead&&!b.dead&&a.owner!==b.owner&&Math.abs(a.x-b.x)<6&&Math.abs(a.y-b.y)<6){a.dead=b.dead=true;}
+  }
+  bullets=bullets.filter(b=>!b.dead);
+  if(!spawnQueue.length&&!enemies.length)waveTimer=2.5;
+  hScore.textContent=score; hWave.textContent=wave;
+  hFoes.textContent=spawnQueue.length+enemies.length;
+  hLives.textContent=Math.max(lives,0);
+}
+
+/* ---------- draw ---------- */
+function drawTank(t){
+  const s=t.size;
+  ctx.save();
+  ctx.translate(t.x+s/2,t.y+s/2);
+  ctx.rotate(t.dir*Math.PI/2);
+  ctx.fillStyle=t.track;
+  ctx.fillRect(-s/2,-s/2,5,s); ctx.fillRect(s/2-5,-s/2,5,s);
+  ctx.fillStyle='#000';
+  for(let i=-s/2+2;i<s/2;i+=5){ctx.fillRect(-s/2,i,5,2);ctx.fillRect(s/2-5,i,5,2);}
+  ctx.fillStyle=t.color;
+  ctx.fillRect(-s/2+5,-s/2+2,s-10,s-4);
+  ctx.fillStyle='#444';
+  ctx.fillRect(-2,-s/2-5,4,s/2+5);
+  ctx.fillStyle=t.tur;
+  ctx.beginPath(); ctx.arc(0,1,4.5,0,7); ctx.fill();
+  ctx.restore();
+}
+function overlay(a,b,c){
+  ctx.fillStyle='rgba(0,0,0,0.65)'; ctx.fillRect(0,0,W,H);
+  ctx.textAlign='center';
+  ctx.fillStyle='#ffcc33'; ctx.font='bold 26px monospace'; ctx.fillText(a,W/2,H/2-20);
+  ctx.fillStyle='#fff'; ctx.font='12px monospace';
+  if(b)ctx.fillText(b,W/2,H/2+8);
+  if(c)ctx.fillText(c,W/2,H/2+28);
+}
+function draw(){
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+  if(grid)for(let r=0;r<GRID;r++)for(let c=0;c<GRID;c++){
+    const t=grid[r][c]; if(!t)continue;
+    const x=c*TILE, y=r*TILE;
+    if(t==='B'){
+      ctx.fillStyle='#a04028'; ctx.fillRect(x,y,TILE,TILE);
+      ctx.fillStyle='#702818';
+      ctx.fillRect(x,y+7,TILE,2); ctx.fillRect(x,y+15,TILE,2);
+      ctx.fillRect(x+7,y,2,7); ctx.fillRect(x+15,y+8,2,7); ctx.fillRect(x+7,y+16,2,8);
+    }else if(t==='S'){
+      ctx.fillStyle='#8a8a8a'; ctx.fillRect(x,y,TILE,TILE);
+      ctx.fillStyle='#b5b5b5'; ctx.fillRect(x+3,y+3,TILE-6,TILE-6);
+      ctx.fillStyle='#5a5a5a'; ctx.fillRect(x+9,y+9,TILE-18,TILE-18);
+    }else if(t==='W'){
+      ctx.fillStyle='#1a3a9a'; ctx.fillRect(x,y,TILE,TILE);
+      ctx.fillStyle='#3a6ad0';
+      ctx.fillRect(x+2,y+5+((time*8+r)%3),TILE-4,2);
+      ctx.fillRect(x+2,y+15,TILE-4,2);
+    }else if(t==='H'){
+      ctx.fillStyle='#555'; ctx.fillRect(x+2,y+14,TILE-4,8);
+      ctx.fillStyle='#ccc'; ctx.beginPath();
+      ctx.moveTo(x+TILE/2,y+2); ctx.lineTo(x+4,y+14); ctx.lineTo(x+TILE-4,y+14);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle='#d22'; ctx.fillRect(x+TILE/2-1,y,2,6);
+    }
+  }
+  if(player&&player.alive&&(player.invuln<=0||Math.floor(time*12)%2===0))drawTank(player);
+  for(const e of enemies)if(e.invuln<=0||Math.floor(time*12)%2===0)drawTank(e);
+  ctx.fillStyle='#fff';
+  for(const b of bullets)if(!b.dead)ctx.fillRect(b.x-2,b.y-2,4,4);
+  for(const b of booms){
+    const p=b.t/b.max;
+    ctx.globalAlpha=1-p;
+    ctx.fillStyle='#f80'; ctx.beginPath(); ctx.arc(b.x,b.y,b.r*p,0,7); ctx.fill();
+    ctx.fillStyle='#ff0'; ctx.beginPath(); ctx.arc(b.x,b.y,b.r*p*0.5,0,7); ctx.fill();
+    ctx.globalAlpha=1;
+  }
+  if(state==='menu')overlay('BATTLE CITY','PRESS FIRE / SPACE TO START','Arrows or WASD to move');
+  else if(state==='gameover')overlay('GAME OVER','SCORE '+score,'PRESS FIRE TO PLAY AGAIN');
+  else if(waveTimer>0)overlay('WAVE '+(wave+1),'GET READY!','');
+}
+
+/* ---------- input ---------- */
+const keys={up:0,down:0,left:0,right:0,fire:0};
+const KM={ArrowUp:'up',KeyW:'up',ArrowDown:'down',KeyS:'down',ArrowLeft:'left',KeyA:'left',
+          ArrowRight:'right',KeyD:'right',Space:'fire',Enter:'fire'};
+addEventListener('keydown',e=>{const k=KM[e.code];if(k){keys[k]=1;e.preventDefault();initAudio();}});
+addEventListener('keyup',e=>{const k=KM[e.code];if(k)keys[k]=0;});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=0;});
+
+if('ontouchstart' in window||navigator.maxTouchPoints>0)document.body.classList.add('touch');
+function bindHold(el,k){
+  el.addEventListener('pointerdown',e=>{
+    e.preventDefault(); keys[k]=1; initAudio();
+    try{el.setPointerCapture(e.pointerId);}catch(_){}
+  });
+  const off=()=>{keys[k]=0;};
+  el.addEventListener('pointerup',off);
+  el.addEventListener('pointercancel',off);
+}
+bindHold(document.getElementById('up'),'up');
+bindHold(document.getElementById('down'),'down');
+bindHold(document.getElementById('left'),'left');
+bindHold(document.getElementById('right'),'right');
+bindHold(document.getElementById('fire'),'fire');
+
+/* ---------- loop ---------- */
+resetBoard(); enemies=[]; bullets=[]; booms=[];
+let last=performance.now();
+function frame(now){
+  const dt=Math.min((now-last)/1000,0.05); last=now; time+=dt;
+  update(dt); draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
+```
+
+## Features
+
+**Gameplay**
+- 🧱 **Destructible brick walls** — explosions chip away a small area
+- ⬜ **Steel walls** — indestructible, except for red "heavy" enemy shells
+- 💧 **Water** — blocks tanks but bullets fly over
+- 🦅 **Base defense** — if the eagle is destroyed, it's game over
+- 👾 **3 enemy types**: yellow (normal), green (fast), red (armored, breaks steel)
+- 🌊 **Waves** — each wave adds more enemies; up to 4 on the field at once
+- 💥 Score, 3 lives with respawn invincibility, bullet-vs-bullet cancellation
+
+**Controls**
+- **Desktop**: Arrow keys / WASD to move, Space/Enter to fire
+- **Mobile**: on-screen D-pad + FIRE button (auto-shown on touch devices)
+- Tanks auto-snap to the grid when turning, so navigating corridors feels smooth
+
+**Technical**
+- Zero dependencies, single file, canvas rendering scaled for high-DPI screens
+- Responsive layout that fits any screen size
+- Retro sound effects via the Web Audio API (no files needed)
+- Delta-time game loop so speed is consistent across refresh rates
+
+Just save it as `battlecity.html` and open it in any browser. Good luck defending the base! 🎮

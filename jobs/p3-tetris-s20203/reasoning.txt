@@ -1,0 +1,992 @@
+The user wants a Tetris game written in HTML, CSS, and JS as a single page. Let me write a complete, functional Tetris game with all the classic features:
+
+- Board grid
+- Random tetromino generation
+- Rotation
+- Line clearing
+- Score
+- Levels/speed increase
+- Game over
+- Controls (keyboard)
+
+Let me write a clean, well-structured single HTML file with embedded CSS and JS. I'll make it look good with a nice design.
+
+Main features:
+1. 10x20 grid
+2. 7 types of pieces: I, O, T, S, Z, J, L
+3. Down arrow, left/right arrows, rotation (up arrow), space for drop
+4. Score, level, next piece preview
+5. Game loop using setInterval
+6. Line clearing detection
+7. Game over when new piece collides
+
+Let me write the code carefully.
+
+Piece shapes:
+- I: [[1,1,1,1]] (4x1)
+- O: [[1,1],[1,1]] (2x2)
+- T: [[0,1,0],[1,1,1]]
+- S: [[0,1,1],[1,1,0]]
+- Z: [[1,1,0],[0,1,1]]
+- J: [[1,0,0],[1,1,1]]
+- L: [[0,0,1],[1,1,1]]
+
+Rotation: transpose and reverse rows (or columns). Standard rotation: rotate matrix 90 degrees clockwise.
+
+Code structure:
+- HTML: container with canvas or div grid, score display, next piece preview
+- CSS: styling, colors for pieces
+- JS: game logic
+
+For simplicity, I'll use a div-based grid or canvas. Canvas is cleaner for rendering. Actually, a div grid is easy too. Let me use canvas — cleaner rendering.
+
+Let me write the complete game:
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tetris</title>
+<style>...</style>
+</head>
+<body>
+...
+<script>...</script>
+</body>
+</html>
+```
+
+Game logic:
+
+```js
+const COLS = 10, ROWS = 20;
+const board = Array.from({length: ROWS}, () => Array(COLS).fill(0));
+
+const SHAPES = {
+  I: [[1,1,1,1]],
+  O: [[1,1],[1,1]],
+  T: [[0,1,0],[1,1,1]],
+  S: [[0,1,1],[1,1,0]],
+  Z: [[1,1,0],[0,1,1]],
+  J: [[1,0,0],[1,1,1]],
+  L: [[0,0,1],[1,1,1]]
+};
+const COLORS = { I: '#...', ... };
+```
+
+Current piece: { shape, color, x, y }
+
+Collision check: check each cell of the piece against the board.
+
+Movement functions: moveDown, moveLeft, moveRight, rotate.
+
+Line clearing: find rows that are full, remove them, shift rows down.
+
+Scoring: 10 points per line? Or standard: 10 per line × level multiplier.
+
+Level: speed increases. Interval decreases.
+
+Next piece preview: display on a mini canvas.
+
+Game over: when collision occurs at spawn.
+
+Controls:
+- Arrow keys: left, right, down
+- Up: rotate
+- Space: hard drop
+- Maybe P for pause
+
+Let me write it all.
+
+Also add a nice UI: score display, level, next piece, game over message, restart button.
+
+Let me write the code:
+
+```js
+let board, currentPiece, nextPiece, score, level, gameOver, interval, timer;
+
+function createPiece(type) { ... }
+
+function spawn() {
+  const type = Object.keys(SHAPES)[Math.floor(Math.random()*7)];
+  const shape = SHAPES[type];
+  currentPiece = { type, shape, color, x: Math.floor(COLS/2) - shape width..., y: 0 };
+  if collides -> gameOver
+}
+```
+
+Rotation:
+```js
+function rotate(shape) {
+  // 90 degrees clockwise: transpose then reverse rows
+  const rotated = shape.map(row => [...].reverse()); // transpose
+  // Actually: transpose = rows become columns
+  const transposed = shape[0].map((_, i) => shape.map(row => row[i]));
+  return transposed.map(row => row.reverse());
+}
+```
+
+Hmm, standard rotation: transpose the matrix, then reverse each row. That gives clockwise rotation.
+
+Collision check:
+```js
+function collides(piece) {
+  for (let y = 0; y < piece.shape.length; y++) {
+    for (let x = 0; x < piece.shape[y].length; x++) {
+      if (piece.shape[y][x]) {
+        const boardY = piece.y + y;
+        const boardX = piece.x + x;
+        if (boardY >= ROWS || boardX < 0 || boardX >= COLS || board[boardY][boardX]) return true;
+      }
+    }
+  }
+  return false;
+}
+```
+
+Move down:
+```js
+function moveDown() {
+  currentPiece.y++;
+  if (collides(currentPiece)) {
+    currentPiece.y--;
+    landPiece();
+  }
+}
+```
+
+landPiece: write the piece into the board, check lines, spawn new piece.
+
+Line check:
+```js
+function clearLines() {
+  let linesCleared = 0;
+  for (let y = ROWS - 1; y >= 0; y--) {
+    if (board[y].every(cell => cell !== 0)) {
+      board.splice(y, 1);
+      board.unshift(Array(COLS).fill(0));
+      linesCleared++;
+    }
+  }
+  if (linesCleared > 0) {
+    score += linesCleared * 10 * level;
+    level = Math.floor(score / 100) + 1; // or based on lines
+    updateInterval();
+  }
+}
+```
+
+Rendering: canvas 10x20 cells, cell size about 30px.
+
+Draw board cells with colors.
+
+Next piece: small canvas, draw the shape.
+
+Timer: setInterval(tick, interval). When level changes, restart interval.
+
+Let me also add pause functionality.
+
+Keyboard:
+```js
+document.addEventListener('keydown', event => {
+  switch(event.key) {
+    case 'ArrowLeft': moveLeft();
+    case 'ArrowRight': moveRight();
+    case 'ArrowDown': moveDown();
+    case 'ArrowUp': rotate();
+    case ' ': hardDrop();
+    case 'p': togglePause();
+  }
+});
+```
+
+Prevent default on arrow keys to avoid scrolling.
+
+Let me write the complete code with nice styling. Dark background, neon-style colors.
+
+Colors:
+- I: cyan #00f0f0 or #06b6d4
+- O: yellow #f0f000 or #eab308
+- T: purple #a000a0 or #8b5cf6
+- S: green #00f000 or #22c55e
+- Z: red #f00000 or #ef4444
+- J: blue #0000f0 or #3b82f6
+- L: orange #f0a000 or #f97316
+
+Let me write the final code. I'll respond in Russian since the user asked in Russian.
+
+Let me make sure the code is complete and works. I'll write it out carefully.
+
+Full HTML file:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Тетрис</title>
+<style>
+  body { background: #101010; color: #fff; font-family: 'Segoe UI', sans-serif; display:flex; justify-content:center; align-items:center; min-height:100vh; margin:0; }
+  .game { display:flex; gap:20px; }
+  canvas { border: 2px solid #333; }
+  ...
+</style>
+</head>
+<body>
+<div class="game">
+  <canvas id="board" width="300" height="600"></canvas>
+  <div class="side">
+    <h3>Очки: <span id="score">0</span></h3>
+    <h3>Уровень: <span id="level">1</span></h3>
+    <canvas id="next" width="120" height="120"></canvas>
+    <p>Управление: ← → ↓, ↑ — поворот, Space — сбброс, P — пауза</p>
+  </div>
+</div>
+<script>...</script>
+</body>
+</html>
+```
+
+Cell size: 30px. Board: 10*30 = 300 width, 20*30 = 600 height.
+
+Next canvas: 4x4 cells of 30px = 120x120.
+
+Let me write the JS:
+
+```js
+const COLS = 10, ROWS = 20, BLOCK = 30;
+const boardCanvas = document.getElementById('board');
+const ctx = boardCanvas.getContext('2d');
+const nextCanvas = document.getElementById('next');
+const nextCtx = nextCanvas.getContext('2d');
+
+const SHAPES = [...];
+const COLORS = [...];
+
+let board = Array(ROWS).fill(null).map(() => Array(COLS).fill(0));
+let current = null;
+let next = createPiece();
+let score = 0, level = 1, lines = 0;
+let timer = null;
+let paused = false, gameOver = false;
+
+function createPiece() {
+  const types = Object.keys(SHAPES);
+  const type = types[Math.floor(Math.random() * types.length)];
+  return { type, shape: SHAPES[type], color: COLORS[type], x: Math.floor(COLS/2) - Math.floor(SHAPES[type][0].length/2), y: 0 };
+}
+```
+
+Hmm, spawn position: x = Math.floor(COLS/2) - shape width/2. For I piece width 4: x = 5 - 2 = 3. Good.
+
+Actually simpler: x = Math.floor((COLS - shape[0].length)/2).
+
+For collision, check board[y][x] !== 0.
+
+Draw board:
+```js
+function drawBoard() {
+  ctx.fillStyle = '#101010';
+  ctx.fillRect(0, 0, 300, 600);
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (board[y][x]) {
+        ctx.fillStyle = COLORS[board[y][x]]; // store color name in cell
+        ctx.fillRect(x*BLOCK, y*BLOCK, BLOCK, BLOCK);
+        // add inner border
+      }
+    }
+  }
+  // draw current piece
+  ...
+}
+```
+
+Store letters in cells: board[y][x] = piece.type letter. Color lookup: COLORS[letter].
+
+Grid lines: draw thin borders. Could draw grid lines with strokeRect. Let me add a subtle grid.
+
+Draw current piece:
+```js
+function drawPiece() {
+  current.shape.forEach((row, y) => {
+    row.forEach((cell, x) => {
+      if (cell) {
+        ctx.fillStyle = current.color;
+        ctx.fillRect((current.x + x) * BLOCK, (current.y + y) * BLOCK, BLOCK, BLOCK);
+      }
+    });
+  });
+}
+```
+
+Next preview:
+```js
+function drawNext() {
+  nextCtx.fillStyle = '#101010';
+  nextCtx.fillRect(0, 0, 120, 120);
+  // center the shape
+  next.shape.forEach((row, y) => {
+    row.forEach((cell, x) => {
+      if (cell) {
+        nextCtx.fillStyle = next.color;
+        nextCtx.fillRect(x*BLOCK, y*BLOCK, BLOCK, BLOCK);
+      }
+    });
+  });
+}
+```
+
+Tick function:
+```js
+function tick() {
+  if (paused || gameOver) return;
+  moveDown();
+  draw();
+}
+```
+
+Game loop starts: timer = setInterval(tick, 1000 - level*... ). Speed: interval = Math.max(100, 500 - (level-1)*50)? Or classic: start 1000ms, decrease.
+
+Let me do: interval = 1000 - (level - 1) * 100, minimum 200? Something like that. Actually simpler: speed = 500 - level*30? Let me just do:
+
+```js
+function startGame() {
+  current = next;
+  next = createPiece();
+  draw();
+  timer = setInterval(tick, getSpeed());
+}
+function getSpeed() {
+  return Math.max(150, 1000 - (level - 1) * 100);
+}
+```
+
+When lines are cleared, update level and restart timer.
+
+Game over: show message overlay. Could add a div overlay on the board, or just text. Let me add a restart button.
+
+Hard drop:
+```js
+function hardDrop() {
+  while (!collides()) { current.y++; } // move until collision
+  current.y--;
+  land();
+}
+```
+
+Wait, need to be careful: move down until collision, then step back up one, then land.
+
+```js
+function hardDrop() {
+  while (!collides(current)) current.y++;
+  current.y--;
+  land();
+}
+```
+
+land():
+```js
+function land() {
+  current.shape.forEach((row, y) => {
+    row.forEach((cell, x) => {
+      if (cell) board[current.y + y][current.x + x] = current.type;
+    });
+  });
+  clearLines();
+  current = next;
+  next = createPiece();
+  if (collides(current)) {
+    gameOver = true;
+    clearInterval(timer);
+    showGameOver();
+  }
+  draw();
+}
+```
+
+clearLines():
+```js
+function clearLines() {
+  let cleared = 0;
+  for (let y = ROWS - 1; y >= 0; y--) {
+    if (board[y].every(v => v !== 0)) {
+      board.splice(y, 1);
+      board.unshift(Array(COLS).fill(0));
+      cleared++;
+    }
+  }
+  if (cleared) {
+    lines += cleared;
+    score += cleared * 10 * level;
+    level = 1 + Math.floor(lines / 10);
+    // restart timer with new speed
+    clearInterval(timer);
+    timer = setInterval(tick, getSpeed());
+  }
+}
+```
+
+Hmm, but if gameOver, timer shouldn't restart. clearLines is called before spawn check. If gameOver, timer is cleared in land(). Order: clearLines might restart timer, then land checks collision and clears timer. That's fine — land() clears timer after gameOver.
+
+Actually wait: if gameOver is true, tick() returns early, so timer does nothing anyway. But let me make it cleaner.
+
+Rotation:
+```js
+function rotate() {
+  const rotated = current.shape.map(row => [...row].reverse());
+  // transpose:
+  // const transposed = current.shape.map((_, y) => current.shape.map(row => row[y]));
+```
+
+Standard clockwise rotation: transpose, then reverse rows.
+
+```js
+function rotate() {
+  const rotated = current.shape[0].map((_, i) => current.shape.map(row => row[i]));
+  // this transposes: rows become columns
+  const result = rotated.map(row => [...row].reverse());
+  // try rotation, if collision, revert
+  if (!collides({...current, shape: result})) {
+    current.shape = result;
+  }
+}
+```
+
+Hmm, need to be careful with the transpose. current.shape[0].map((_, i) => ...) gives the number of columns. Then map rows to row[i] — for each row index y, collect column i. Result is shape with rows = columns. Then reverse each row.
+
+Let me verify with T piece:
+T shape: [[0,1,0],[1,1,1]]
+Transpose: row 0: [0,1], row 1: [1,1], row 2: [0,1] → [[0,1],[1,1],[0,1]]
+Reverse: [[1,0],[1,1],[1,0]]
+
+That's clockwise rotation of T. Looks right.
+
+Rotation wall kicks: if rotated piece collides, try shifting left/right/up. Simple version: just don't rotate if collision. Or add kicks. Let me keep it simple: try rotation, if collision, try moving left one, right one, up one. Let me add simple kicks for better gameplay.
+
+Actually let me keep it simple: rotate only if no collision. That's acceptable for a simple game.
+
+Move functions:
+```js
+function moveLeft() {
+  current.x--;
+  if (collides(current)) current.x++;
+}
+function moveRight() {
+  current.x++;
+  if (collides(current)) current.x--;
+}
+function moveDown() {
+  current.y++;
+  if (collides(current)) {
+    current.y--;
+    land();
+  }
+}
+```
+
+Keyboard handler:
+```js
+document.addEventListener('keydown', e => {
+  if (gameOver) return;
+  switch (e.key) {
+    case 'ArrowLeft': moveLeft(); e.preventDefault(); break;
+    case 'ArrowRight': moveRight(); e.preventDefault(); break;
+    case 'ArrowDown': moveDown(); e.preventDefault(); break;
+    case 'ArrowUp': rotate(); draw(); e.preventDefault(); break;
+    case ' ': hardDrop(); e.preventDefault(); break;
+    case 'p': case 'P': togglePause(); break;
+  }
+});
+```
+
+Pause: toggle paused flag. Show "Пауза" text maybe.
+
+Game over display: overlay div. Let me add:
+
+```html
+<div id="overlay" class="hidden">
+  <h2>Игра окончена!</h2>
+  <p>Очки: <span id="finalScore"></span></p>
+  <button onclick="startGame()">Начать заново</button>
+</div>
+```
+
+Position overlay on top of board canvas area.
+
+Let me structure: board container with canvas and overlay.
+
+Let me write the final code with nice CSS. Dark theme, maybe gradients on blocks. For simplicity, solid color blocks with inner highlight.
+
+Let me add a bit of visual polish: draw blocks with a small inner border/shadow. Simple: fillRect main color, then draw a lighter rect inside? Or just draw a border. Let me do: fillRect, then strokeRect with darker shade. Simple enough.
+
+Actually let me just do fillRect with the color and a subtle inner border via strokeRect. That gives a retro feel.
+
+Let me write it all out.
+
+Also, add a mobile-friendly note? Keyboard only. Maybe add touch controls? That's extra. Let me keep keyboard only but mention controls.
+
+Let me finalize the code. I'll respond in Russian with a brief explanation and the full code.
+
+Let me double-check spawn position calculation:
+For shape with width w, spawn x = Math.floor((COLS - w) / 2).
+- I (w=4): x = 3. Good.
+- O (w=2): x = 4.
+- T (w=3): x = 3. (10-3)/2 = 3.5 → floor 3. Good.
+- Others width 3: x = 3.
+
+y = 0.
+
+Collision check at spawn: if collides → game over.
+
+Let me write draw() that draws board + current piece + grid lines.
+
+Grid lines: draw vertical and horizontal lines with color #2a2a2a or so. Or just leave background dark. Let me add subtle grid.
+
+```js
+function draw() {
+  ctx.fillStyle = '#0f172a'; // dark background
+  ctx.fillRect(0, 0, COLS*BLOCK, ROWS*BLOCK);
+  // grid
+  ctx.strokeStyle = '#1e293b';
+  ...
+}
+```
+
+Hmm, let me do: fill background, then for each cell draw strokeRect if empty? Or draw grid lines across whole board. Simpler: draw grid lines:
+
+```js
+for (let x = 0; x <= COLS; x++) {
+  ctx.beginPath();
+  ctx.moveTo(x*BLOCK, 0);
+  ctx.lineTo(x*BLOCK, ROWS*BLOCK);
+  ctx.stroke();
+}
+```
+
+That works. Or simpler: strokeRect per empty cell. Let me do strokeRect per cell — gives uniform grid.
+
+Actually simplest: for each cell, strokeRect(x*BLOCK, y*BLOCK, BLOCK, BLOCK) with grid color. That draws grid everywhere including where blocks are — blocks drawn after grid? Order: grid first, then blocks. Blocks fillRect covers grid lines within cell... hmm, fillRect covers the stroke. Let me draw blocks first then grid lines on top? Grid lines on top of blocks would look like cell borders — that's fine, gives retro look.
+
+Let me do: fill background → draw blocks (board + current) → draw grid lines on top. Grid lines on top of blocks: strokeRect per cell. Looks nice.
+
+OK let me write the final answer. Full code in one HTML file.
+
+Let me also make sure hardDrop works properly:
+
+```js
+function hardDrop() {
+  while (!collides(current)) {
+    current.y++;
+  }
+  current.y--;
+  land();
+}
+```
+
+Wait — collides checks current position. Loop: increment y until collision. Then decrement once. Then land. Correct.
+
+But careful: if piece is at top and collides immediately... well, spawn is checked, so at game start piece doesn't collide. During play, piece never collides until landing. So hardDrop loop: moves down until collision, steps back, lands. Good.
+
+Pause toggle:
+```js
+function togglePause() {
+  paused = !paused;
+  // show pause indicator
+}
+```
+
+When paused, tick returns early. Maybe show "ПАУЗА" overlay. Let me add a simple pause message div.
+
+Game over overlay: hidden by default, shown on game over.
+
+Restart button calls startGame() which resets everything.
+
+```js
+function startGame() {
+  board = Array(ROWS).fill(null).map(() => Array(COLS).fill(0));
+  score = 0; level = 1; lines = 0;
+  gameOver = false; paused = false;
+  current = createPiece();
+  next = createPiece();
+  hideOverlay();
+  draw();
+  timer = setInterval(tick, getSpeed());
+}
+```
+
+Hmm wait: current = next, next = createPiece() is classic. But for restart, just create new. Either way fine.
+
+getSpeed():
+```js
+function getSpeed() {
+  return Math.max(200, 1000 - (level - 1) * 80);
+}
+```
+
+Level up every 10 lines: level = 1 + Math.floor(lines/10). Speed decreases.
+
+Score: cleared * 10 * level.
+
+OK let me write everything out now. Let me make the CSS nice: dark background, centered layout, side panel with score/level/next piece.
+
+Let me write the final code:
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Тетрис</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background: #111;
+  color: #eee;
+  font-family: 'Courier New', monospace;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+}
+.wrap { display: flex; gap: 24px; align-items: flex-start; }
+.board-wrap { position: relative; }
+canvas { display: block; }
+#board { border: 3px solid #444; background:#000; }
+.side h2 { margin-bottom: 10px; }
+.side p { line-height: 1.6; }
+#next { border: 3px solid #444; margin: 10px 0; }
+.overlay {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: rgba(0,0,0,0.8);
+  display: flex; flex-direction: column;
+  justify-content: center; align-items: center;
+  gap: 10px;
+}
+.hidden { display: none; }
+button {
+  background: #333; color: #eee; border: 2px solid #555;
+  padding: 8px 20px; cursor: pointer; font-family: inherit;
+}
+button:hover { background: #444; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="board-wrap">
+    <canvas id="board" width="300" height="600"></canvas>
+    <div id="overlay" class="hidden">
+      <h2>Игра окончена!</h2>
+      <p>Очки: <span id="finalScore">0</span></p>
+      <button id="restart">Начать заново</button>
+    </div>
+  </div>
+  <div class="side">
+    <h2>Тетрис</h2>
+    <p>Очки: <span id="score">0</span></p>
+    <p>Уровень: <span id="level">1</span></p>
+    <p>Линии: <span id="lines">0</span></p>
+    <h3>Следующая фигура:</h3>
+    <canvas id="next" width="120" height="120"></canvas>
+    <p>Управление:<br>
+    ← → — движение<br>
+    ↓ — вниз<br>
+    ↑ — поворот<br>
+    Space — мгновенный сбброс<br>
+    P — пауза</p>
+  </div>
+</div>
+<script>
+const COLS = 10, ROWS = 20, BLOCK = 30;
+const boardCtx = document.getElementById('board').getContext('2d');
+const nextCtx = document.getElementById('next').getContext('2d');
+
+const SHAPES = {
+  I: [[1,1,1,1]],
+  O: [[1,1],[1,1]],
+  T: [[0,1,0],[1,1,1]],
+  S: [[0,1,1],[1,1,0]],
+  Z: [[1,1,0],[0,1,1]],
+  J: [[1,0,0],[1,1,1]],
+  L: [[0,0,1],[1,1,1]]
+};
+const COLORS = {
+  I: '#06b6d4',
+  O: '#eab308',
+  T: '#8b5cf6',
+  S: '#22c55e',
+  Z: '#ef4444',
+  J: '#3b82f6',
+  L: '#f97316'
+};
+
+let board, current, next, score, level, lines, timer, paused, gameOver;
+
+function createPiece() {
+  const types = Object.keys(SHAPES);
+  const type = types[Math.floor(Math.random() * types.length)];
+  const shape = SHAPES[type];
+  return {
+    type, shape, color: COLORS[type],
+    x: Math.floor((COLS - shape[0].length) / 2),
+    y: 0
+  };
+}
+
+function collides(piece) {
+  for (let y = 0; y < piece.shape.length; y++) {
+    for (let x = 0; x < piece.shape[y].length; x++) {
+      if (piece.shape[y][x]) {
+        const bx = piece.x + x, by = piece.y + y;
+        if (by >= ROWS || bx < 0 || bx >= COLS || board[by][bx]) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function rotate() {
+  // transpose then reverse rows (clockwise)
+  const t = current.shape[0].map((_, i) => current.shape.map(row => row[i]));
+  const r = t.map(row => [...row].reverse());
+  const test = { ...current, shape: r };
+  if (!collides(test)) current.shape = r;
+}
+
+function moveLeft() { current.x--; if (collides(current)) current.x++; }
+function moveRight() { current.x++; if (collides(current)) current.x--; }
+function moveDown() {
+  current.y++;
+  if (collides(current)) { current.y--; land(); }
+}
+function hardDrop() {
+  while (!collides(current)) current.y++;
+  current.y--;
+  land();
+}
+
+function land() {
+  current.shape.forEach((row, y) => {
+    row.forEach((cell, x) => {
+      if (cell) board[current.y + y][current.x + x] = current.type;
+    });
+  });
+  clearLines();
+  current = next;
+  next = createPiece();
+  if (collides(current)) {
+    gameOver = true;
+    clearInterval(timer);
+    document.getElementById('finalScore').textContent = score;
+    document.getElementById('overlay').classList.remove('hidden');
+    return;
+  }
+  draw();
+}
+
+function clearLines() {
+  let cleared = 0;
+  for (let y = ROWS - 1; y >= 0; y--) {
+    if (board[y].every(v => v !== 0)) {
+      board.splice(y, 1);
+      board.unshift(Array(COLS).fill(0));
+      cleared++;
+    }
+  }
+  if (cleared) {
+    lines += cleared;
+    score += cleared * 10 * level;
+    level = 1 + Math.floor(lines / 10);
+    updateUI();
+    clearInterval(timer);
+    timer = setInterval(tick, getSpeed());
+  }
+}
+
+function getSpeed() { return Math.max(150, 1000 - (level - 1) * 80); }
+
+function tick() { if (!paused && !gameOver) { moveDown(); draw(); } }
+
+function draw() {
+  // board
+  boardCtx.fillStyle = '#111';
+  boardCtx.fillRect(0, 0, COLS*BLOCK, ROWS*BLOCK);
+  // blocks
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (board[y][x]) {
+        boardCtx.fillStyle = COLORS[board[y][x]];
+        boardCtx.fillRect(x*BLOCK, y*BLOCK, BLOCK, BLOCK);
+      }
+    }
+  }
+  // current piece
+  current.shape.forEach((row, y) => {
+    row.forEach((cell, x) => {
+      if (cell) {
+        boardCtx.fillStyle = current.color;
+        boardCtx.fillRect((current.x + x)*BLOCK, (current.y + y)*BLOCK, BLOCK, BLOCK);
+      }
+    });
+  });
+  // grid lines
+  boardCtx.strokeStyle = '#222';
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++)
+      boardCtx.strokeRect(x*BLOCK, y*BLOCK, BLOCK, BLOCK);
+  // next
+  nextCtx.fillStyle = '#111';
+  nextCtx.fillRect(0, 0, 120, 120);
+  next.shape.forEach((row, y) => {
+    row.forEach((cell, x) => {
+      if (cell) {
+        nextCtx.fillStyle = next.color;
+        nextCtx.fillRect(x*BLOCK, y*BLOCK, BLOCK, BLOCK);
+      }
+    });
+  });
+  updateUI();
+}
+
+function updateUI() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('level').textContent = level;
+  document.getElementById('lines').textContent = lines;
+}
+
+function startGame() {
+  board = Array(ROWS).fill(null).map(() => Array(COLS).fill(0));
+  score = 0; level = 1; lines = 0;
+  paused = false; gameOver = false;
+  current = createPiece();
+  next = createPiece();
+  document.getElementById('overlay').classList.add('hidden');
+  draw();
+  timer = setInterval(tick, getSpeed());
+}
+
+document.getElementById('restart').addEventListener('click', startGame);
+
+document.addEventListener('keydown', e => {
+  if (gameOver) return;
+  switch (e.key) {
+    case 'ArrowLeft': moveLeft(); draw(); e.preventDefault(); break;
+    case 'ArrowRight': moveRight(); draw(); e.preventDefault(); break;
+    case 'ArrowDown': moveDown(); draw(); e.preventDefault(); break;
+    case 'ArrowUp': rotate(); draw(); e.preventDefault(); break;
+    case ' ': hardDrop(); e.preventDefault(); break;
+    case 'p': case 'P': paused = !paused; break;
+  }
+});
+
+startGame();
+</script>
+</body>
+</html>
+```
+
+Wait, there's a subtle issue with land() → clearLines() → timer restart, then gameOver check clears timer. If gameOver happens, timer is cleared. Good. But if not gameOver, timer might have been restarted by clearLines — that's fine, new speed.
+
+Actually wait: in land(), after clearLines() possibly restarts timer, then current = next, next = createPiece(), collision check. If gameOver, clearInterval(timer). Otherwise timer continues (possibly restarted by clearLines). Good.
+
+Hmm, one issue: in moveDown(), if collision, land() is called. land() spawns new piece. If new piece collides → gameOver. Fine.
+
+Let me also verify rotate() transpose:
+current.shape[0].map((_, i) => ...) — shape[0] is first row, its length gives number of columns. map(_, i) creates array of length = columns. Then current.shape.map(row => row[i]) — for each row, take element at index i. Result: array of length rows, each of length columns... wait no.
+
+Let me think again. shape is e.g. 2x2 for O: [[1,1],[1,1]].
+shape[0].length = 2. shape[0].map((_, i) => ...) gives 2 elements (indices 0, 1).
+current.shape.map(row => row[i]): for i=0: row0[0]=1, row1[0]=1 → [1,1]. For i=1: [1,1]. Result: [[1,1],[1,1]]. Transposed.
+
+For 3x3 T: [[0,1,0],[1,1,1]].
+shape[0].length=3. map gives 3 indices.
+i=0: row0[0]=0, row1[0]=1, row2[0]=0 → [0,1,0].
+i=1: [1,1,1].
+i=2: [0,1,0].
+Transposed: [[0,1,0],[1,1,1],[0,1,0]].
+Reverse each: [[1,0,0],[1,1,1],[1,0,0]]... wait that's wrong. Reverse [0,1,0] → [0,1,0] (palindrome). Reverse [1,1,1] → [1,1,1]. Hmm.
+
+Wait, transpose of T [[0,1,0],[1,1,1]]:
+Rows become columns: column 0 = [0,1,0], column 1 = [1,1,1], column 2 = [0,1,0].
+So transposed matrix is [[0,1,0],[1,1,1],[0,1,0]] — same as original! Because T is symmetric-ish? No wait.
+
+Original T:
+Row 0: [0,1,0]
+Row 1: [1,1,1]
+Row 2: ... T has only 2 rows: [[0,1,0],[1,1,1]].
+
+Transpose: shape[0].length = 3, so 3 columns.
+For each row (2 rows), take row[i]:
+i=0: row0[0]=0, row1[0]=1 → [0,1]
+i=1: row0[1]=1, row1[1]=1 → [1,1]
+i=2: row0[2]=0, row1[2]=1 → [0,1]
+Transposed: [[0,1],[1,1],[0,1]] — 3 rows, 2 columns. Correct transpose.
+
+Reverse: [[1,0],[1,1],[1,0]] — clockwise rotation of T. Correct!
+
+OK good.
+
+For I: [[1,1,1,1]]. Transpose: 4 rows of 1 element each → [[1],[1],[1],[1]]. Reverse: same. Vertical I. Correct.
+
+For O: [[1,1],[1,1]]. Transpose: [[1,1],[1,1]]. Reverse: same. Correct (O doesn't change).
+
+Good.
+
+Now, one concern: the `test` object spread `{...current, shape: r}` — collides checks shape against board. If collision, don't rotate. Simple wall kick absent but acceptable.
+
+Let me also verify hardDrop loop: `while (!collides(current)) current.y++;` — increments y until collision. Then `current.y--` steps back. Then land(). Correct.
+
+But wait: what if piece is already colliding? At game start, spawn check ensures no collision. During play, piece never collides until landing. So hardDrop loop works.
+
+Edge case: if piece at top row and can't move down... well, piece always can move down until it hits bottom or blocks. Loop terminates when collision. Good.
+
+Let me also think about the draw() function drawing grid lines on top of blocks. strokeRect per cell — draws border around each cell. On top of filled blocks, this gives a nice grid effect. Good.
+
+One more thing: next canvas is 120x120, but shapes vary in size. For I (4x1), drawn at 4*30=120 wide, 1*30=30 tall. For O (2x2), 60x60. For 3-wide shapes, 90 wide. Centering would be nice but let me keep simple: draw at top-left. Or center. Let me center:
+
+```js
+// center next piece
+const shapeW = next.shape[0].length * BLOCK;
+const shapeH = next.shape.length * BLOCK;
+const offsetX = (120 - shapeW) / 2;
+const offsetY = (120 - shapeH) / 2;
+next.shape.forEach((row, y) => {
+  row.forEach((cell, x) => {
+    if (cell) {
+      nextCtx.fillStyle = next.color;
+      nextCtx.fillRect(offsetX + x*BLOCK, offsetY + y*BLOCK, BLOCK, BLOCK);
+    }
+  });
+});
+```
+
+Nice touch. Let me add that.
+
+OK I think the code is solid. Let me write the final answer in Russian with brief instructions and the full code.
+
+Let me also add a title/header maybe. And make sure the layout is nice.
+
+Let me finalize. I'll present the complete single-file HTML game.
+
+Actually, let me reconsider the level/speed formula. getSpeed() = Math.max(150, 1000 - (level-1)*80). Level 1: 1000ms. Level 2: 920. Level 3: 840. ... Level 11: 1000-800=200. Level 12+: 150 min. Reasonable progression.
+
+Score: cleared * 10 * level. Line 1 at level 1: 10 points. Nice.
+
+OK let me write the final response.
+
+I should present the code clearly and explain controls briefly. Let me write it out.
+
+One more check: the `board` variable is declared with `let board, current, next, score, level, lines, timer, paused, gameOver;` — all undefined initially. startGame() initializes them. Good.
+
+Also, `updateUI()` called in draw() and clearLines(). Fine.
+
+Pause: toggles `paused`. tick() checks `!paused && !gameOver`. When paused, piece doesn't move. Maybe show pause indicator. Let me add a simple pause overlay or text. Actually let me add a pause div that shows when paused. Hmm, simpler: just toggle paused, no visual. Or add small indicator. Let me add a "Пауза" message in the side panel when paused. Actually simplest: just toggle. User knows.
+
+Let me keep it minimal but functional.
+
+Final code coming up. Let me write it all out cleanly.
+
+I'll respond in Russian.

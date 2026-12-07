@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Тетрис</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background:#111;
+    color:#eee;
+    font-family:'Courier New', monospace;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    min-height:100vh;
+  }
+  .wrap { display:flex; gap:24px; align-items:flex-start; }
+  .board-wrap { position:relative; }
+  canvas { display:block; }
+  #board { border:3px solid #444; }
+  #next  { border:3px solid #444; margin:10px 0; }
+  .side h2 { margin-bottom:12px; }
+  .side p  { margin:6px 0; line-height:1.5; }
+  .overlay {
+    position:absolute; top:0; left:0; width:100%; height:100%;
+    background:rgba(0,0,0,.85);
+    display:flex; flex-direction:column;
+    justify-content:center; align-items:center; gap:12px;
+    text-align:center;
+  }
+  .hidden { display:none; }
+  button {
+    background:#333; color:#eee; border:2px solid #555;
+    padding:10px 24px; cursor:pointer; font-family:inherit; font-size:16px;
+  }
+  button:hover { background:#444; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="board-wrap">
+    <canvas id="board" width="300" height="600"></canvas>
+    <div id="overlay" class="hidden">
+      <h2>Игра окончена!</h2>
+      <p>Очки: <span id="finalScore">0</span></p>
+      <button id="restart">Начать заново</button>
+    </div>
+  </div>
+
+  <div class="side">
+    <h2>Тетрис</h2>
+    <p>Очки: <span id="score">0</span></p>
+    <p>Уровень: <span id="level">1</span></p>
+    <p>Линии: <span id="lines">0</span></p>
+    <h3>Следующая фигура:</h3>
+    <canvas id="next" width="120" height="120"></canvas>
+    <p><b>Управление:</b><br>
+      ← → — движение<br>
+      ↓ — вниз<br>
+      ↑ — поворот<br>
+      Space — мгновенный сбброс<br>
+      P — пауза
+    </p>
+  </div>
+</div>
+
+<script>
+const COLS = 10, ROWS = 20, BLOCK = 30;
+const boardCtx = document.getElementById('board').getContext('2d');
+const nextCtx  = document.getElementById('next').getContext('2d');
+
+const SHAPES = {
+  I: [[1,1,1,1]],
+  O: [[1,1],[1,1]],
+  T: [[0,1,0],[1,1,1]],
+  S: [[0,1,1],[1,1,0]],
+  Z: [[1,1,0],[0,1,1]],
+  J: [[1,0,0],[1,1,1]],
+  L: [[0,0,1],[1,1,1]]
+};
+const COLORS = {
+  I:'#06b6d4', O:'#eab308', T:'#8b5cf6',
+  S:'#22c55e', Z:'#ef4444', J:'#3b82f6', L:'#f97316'
+};
+
+let board, current, next, score, level, lines, timer, paused, gameOver;
+
+function createPiece() {
+  const types = Object.keys(SHAPES);
+  const type  = types[Math.floor(Math.random() * types.length)];
+  const shape = SHAPES[type];
+  return {
+    type, shape, color: COLORS[type],
+    x: Math.floor((COLS - shape[0].length) / 2),
+    y: 0
+  };
+}
+
+function collides(piece) {
+  for (let y = 0; y < piece.shape.length; y++) {
+    for (let x = 0; x < piece.shape[y].length; x++) {
+      if (piece.shape[y][x]) {
+        const bx = piece.x + x, by = piece.y + y;
+        if (by >= ROWS || bx < 0 || bx >= COLS || board[by][bx]) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function rotate() {
+  // транспонировать и перевернуть строки (по часовой)
+  const t = current.shape[0].map((_, i) => current.shape.map(row => row[i]));
+  const r = t.map(row => [...row].reverse());
+  const test = { ...current, shape: r };
+  if (!collides(test)) current.shape = r;
+}
+
+function moveLeft()  { current.x--; if (collides(current)) current.x++; }
+function moveRight() { current.x++; if (collides(current)) current.x--; }
+function moveDown()  {
+  current.y++;
+  if (collides(current)) { current.y--; land(); }
+}
+function hardDrop() {
+  while (!collides(current)) current.y++;
+  current.y--;
+  land();
+}
+
+function land() {
+  current.shape.forEach((row, y) => {
+    row.forEach((cell, x) => {
+      if (cell) board[current.y + y][current.x + x] = current.type;
+    });
+  });
+  clearLines();
+  current = next;
+  next = createPiece();
+  if (collides(current)) {
+    gameOver = true;
+    clearInterval(timer);
+    document.getElementById('finalScore').textContent = score;
+    document.getElementById('overlay').classList.remove('hidden');
+    return;
+  }
+  draw();
+}
+
+function clearLines() {
+  let cleared = 0;
+  for (let y = ROWS - 1; y >= 0; y--) {
+    if (board[y].every(v => v !== 0)) {
+      board.splice(y, 1);
+      board.unshift(Array(COLS).fill(0));
+      cleared++;
+    }
+  }
+  if (cleared) {
+    lines += cleared;
+    score += cleared * 10 * level;
+    level = 1 + Math.floor(lines / 10);
+    updateUI();
+    clearInterval(timer);
+    timer = setInterval(tick, getSpeed());
+  }
+}
+
+function getSpeed() { return Math.max(150, 1000 - (level - 1) * 80); }
+
+function tick() { if (!paused && !gameOver) { moveDown(); draw(); } }
+
+function draw() {
+  // фон поля
+  boardCtx.fillStyle = '#111';
+  boardCtx.fillRect(0, 0, COLS * BLOCK, ROWS * BLOCK);
+
+  // блоки на поле
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++)
+      if (board[y][x]) {
+        boardCtx.fillStyle = COLORS[board[y][x]];
+        boardCtx.fillRect(x * BLOCK, y * BLOCK, BLOCK, BLOCK);
+      }
+
+  // текущая фигура
+  current.shape.forEach((row, y) => {
+    row.forEach((cell, x) => {
+      if (cell) {
+        boardCtx.fillStyle = current.color;
+        boardCtx.fillRect((current.x + x) * BLOCK, (current.y + y) * BLOCK, BLOCK, BLOCK);
+      }
+    });
+  });
+
+  // сетка
+  boardCtx.strokeStyle = '#222';
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++)
+      boardCtx.strokeRect(x * BLOCK, y * BLOCK, BLOCK, BLOCK);
+
+  // предпросмотр следующей фигуры (по центру)
+  nextCtx.fillStyle = '#111';
+  nextCtx.fillRect(0, 0, 120, 120);
+  const sw = next.shape[0].length * BLOCK;
+  const sh = next.shape.length  * BLOCK;
+  const ox = (120 - sw) / 2, oy = (120 - sh) / 2;
+  next.shape.forEach((row, y) => {
+    row.forEach((cell, x) => {
+      if (cell) {
+        nextCtx.fillStyle = next.color;
+        nextCtx.fillRect(ox + x * BLOCK, oy + y * BLOCK, BLOCK, BLOCK);
+      }
+    });
+  });
+
+  updateUI();
+}
+
+function updateUI() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('level').textContent = level;
+  document.getElementById('lines').textContent = lines;
+}
+
+function startGame() {
+  board = Array(ROWS).fill(null).map(() => Array(COLS).fill(0));
+  score = 0; level = 1; lines = 0;
+  paused = false; gameOver = false;
+  current = createPiece();
+  next    = createPiece();
+  document.getElementById('overlay').classList.add('hidden');
+  draw();
+  timer = setInterval(tick, getSpeed());
+}
+
+document.getElementById('restart').addEventListener('click', startGame);
+
+document.addEventListener('keydown', e => {
+  if (gameOver) return;
+  switch (e.key) {
+    case 'ArrowLeft':  moveLeft();  draw(); e.preventDefault(); break;
+    case 'ArrowRight': moveRight(); draw(); e.preventDefault(); break;
+    case 'ArrowDown':  moveDown();  draw(); e.preventDefault(); break;
+    case 'ArrowUp':    rotate();    draw(); e.preventDefault(); break;
+    case ' ':          hardDrop();  e.preventDefault(); break;
+    case 'p': case 'P': paused = !paused; break;
+  }
+});
+
+startGame();
+</script>
+
+</body>
+</html>

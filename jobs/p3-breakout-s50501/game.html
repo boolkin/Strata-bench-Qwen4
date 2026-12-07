@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Арканоид</title>
+<style>
+  body {
+    margin: 0;
+    background: #12121a;
+    color: #e8e8f0;
+    font-family: system-ui, "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    touch-action: manipulation;
+    user-select: none;
+  }
+  .hud {
+    display: flex;
+    gap: 28px;
+    padding: 12px 20px;
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .hud .val { color: #ffd54f; }
+  .wrap { position: relative; }
+  canvas {
+    display: block;
+    background: #1e2233;
+    border: 2px solid #3a3f55;
+    border-radius: 10px;
+    touch-action: none; /* важно для управления пальцем */
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: rgba(0,0,0,.55);
+    color: #fff;
+    font-size: 26px;
+    font-weight: 700;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s;
+  }
+  .overlay.show { opacity: 1; pointer-events: auto; }
+  .overlay small { font-size: 14px; font-weight: 400; color: #bcd; }
+  .hint {
+    margin: 10px 16px;
+    font-size: 13px;
+    color: #9aa7;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<div class="hud">
+  Счёт: <span class="val" id="score">0</span>
+  Жизни: <span class="val" id="lives">3</span>
+</div>
+
+<div class="wrap">
+  <canvas id="game"></canvas>
+  <div id="overlay" class="overlay"></div>
+</div>
+
+<p class="hint">Управление: стрелки ← / →, мышь, или палец на экране (на мобильном)</p>
+
+<script>
+/* ================== Настройки ================== */
+const COLS = 8;            // кирпичей в ряд
+const ROWS = 5;            // рядов кирпичей
+const SPEED = 4;           // скорость мяча (px/кадр)
+const BALL_R = 8;          // радиус мяча
+const KEY_SPEED = 5;       // скорость платформы при клавишах
+const BRICK_POINTS = 10;   // очки за кирпич
+const ROW_COLORS = ['#e74c3c','#f39c12','#f1c40f','#2ecc71','#3494de'];
+
+const canvas  = document.getElementById('game');
+const ctx     = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const overlay = document.getElementById('overlay');
+
+let W = 0, H = 0;
+let score = 0, lives = 3, status = 'playing'; // playing | win | lose
+let bricks = [];
+let paddle = { x:0, y:0, w:0, h:12 };
+let ball   = { x:0, y:0, dx:0, dy:0, r:BALL_R };
+const keys = { left:false, right:false };
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/* ================== Разбор игры ================== */
+function setupSize() {
+  W = Math.min(window.innerWidth  - 20, 400);
+  H = Math.min(window.innerHeight - 120, 560);
+  canvas.width  = W;
+  canvas.height = H;
+}
+
+function resetGame() {
+  score = 0;
+  lives = 3;
+  status = 'playing';
+
+  paddle.w = Math.round(W / 5);
+  paddle.x = (W - paddle.w) / 2;
+  paddle.y = H - 24;
+
+  bricks = [];
+  const pad   = 8;
+  const cellW = (W - pad*2) / COLS;
+  const cellH = 24;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      bricks.push({
+        x: pad + c * cellW,
+        y: 10 + r * cellH,
+        w: cellW - 4,
+        h: cellH - 4,
+        row: r,
+        alive: true
+      });
+    }
+  }
+  resetBall();
+  updateHud();
+}
+
+function resetBall() {
+  ball.x = paddle.x + paddle.w / 2;
+  ball.y = paddle.y - BALL_R - 4;
+  const sign = Math.random() < 0.5 ? 1 : -1;
+  ball.dx = sign * SPEED / Math.SQRT2;
+  ball.dy = -SPEED / Math.SQRT2;
+}
+
+function normalize() { // держим общую скорость мячаconstant
+  const m = Math.hypot(ball.dx, ball.dy);
+  ball.dx = ball.dx / m * SPEED;
+  ball.dy = ball.dy / m * SPEED;
+}
+
+function updateHud() {
+  scoreEl.textContent = score;
+  livesEl.textContent = lives;
+}
+
+function showOverlay(msg) {
+  overlay.innerHTML = msg + '<br><small>Нажми или коснись, чтобы начать заново</small>';
+  overlay.classList.add('show');
+}
+
+function restart() {
+  overlay.classList.remove('show');
+  resetGame();
+}
+
+/* ================== Столкновение с кирпичами ================== */
+function hitBricks() {
+  for (let i = 0; i < bricks.length; i++) {
+    const b = bricks[i];
+    if (!b.alive) continue;
+    const hitX = ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w;
+    const hitY = ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h;
+    if (hitX && hitY) {
+      b.alive = false;
+      score += BRICK_POINTS;
+      // если мяч сверху/снизу кирпича — вертикальный удар, иначе горизонтальный
+      if (ball.y < b.y || ball.y > b.y + b.h) ball.dy = -ball.dy;
+      else                                   ball.dx = -ball.dx;
+      updateHud();
+      return; // одно столкновение за кадр
+    }
+  }
+}
+
+/* ================== Шаг игры ================== */
+function step() {
+  if (status !== 'playing') return;
+
+  // клавиатура
+  if (keys.left)  paddle.x -= KEY_SPEED;
+  if (keys.right) paddle.x += KEY_SPEED;
+  paddle.x = clamp(paddle.x, 0, W - paddle.w);
+
+  // мяч
+  ball.x += ball.dx;
+  ball.y += ball.dy;
+
+  // стены
+  if (ball.x <  ball.r)     { ball.x =  ball.r;     ball.dx = -ball.dx; }
+  if (ball.x > W - ball.r)  { ball.x = W - ball.r;  ball.dx = -ball.dx; }
+  if (ball.y <  ball.r)     { ball.y =  ball.r;     ball.dy = -ball.dy; }
+
+  // платформа
+  if (ball.dy > 0 && ball.y + ball.r >= paddle.y &&
+      ball.x >= paddle.x && ball.x <= paddle.x + paddle.w) {
+    ball.y = paddle.y - ball.r;
+    const offset = (ball.x - (paddle.x + paddle.w/2)) / (paddle.w/2); // -1..+1
+    ball.dx = offset * SPEED;
+    if (Math.abs(ball.dx) < 1) ball.dx = (Math.random()<0.5?1:-1); // чтобы мяч не шёл строго вертикально
+    ball.dy = -SPEED;
+    normalize();
+  }
+
+  // кирпичи
+  hitBricks();
+
+  // низ — теряем жизнь
+  if (ball.y > H) {
+    lives--;
+    updateHud();
+    if (lives === 0) {
+      status = 'lose';
+      showOverlay('Игра окончена! Счёт: ' + score);
+    } else {
+      resetBall();
+    }
+  }
+
+  // победа — все кирпичи разрушены
+  if (bricks.every(b => !b.alive)) {
+    status = 'win';
+    showOverlay('Победа! 🎉 Счёт: ' + score);
+  }
+}
+
+/* ================== Отрисовка ================== */
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function draw() {
+  ctx.fillStyle = '#1e2233';
+  ctx.fillRect(0, 0, W, H);
+
+  for (const b of bricks) {
+    if (!b.alive) continue;
+    ctx.fillStyle = ROW_COLORS[b.row % ROW_COLORS.length];
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+  }
+
+  ctx.fillStyle = '#4fc3f7';
+  roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 6);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+}
+
+/* ================== Управление ================== */
+// клавиатура
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft')  keys.left  = true;
+  if (e.key === 'ArrowRight') keys.right = true;
+  if (status !== 'playing') restart();
+});
+window.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft')  keys.left  = false;
+  if (e.key === 'ArrowRight') keys.right = false;
+});
+
+// мышь
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  paddle.x = clamp(x - paddle.w/2, 0, W - paddle.w);
+});
+
+// палец (мобильный)
+function touchMove(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.touches[0].clientX - rect.left;
+  paddle.x = clamp(x - paddle.w/2, 0, W - paddle.w);
+}
+canvas.addEventListener('touchmove',  e => { e.preventDefault(); touchMove(e); }, { passive:false });
+canvas.addEventListener('touchstart', e => {
+  if (status !== 'playing') restart();
+  else touchMove(e);
+}, { passive:true });
+
+// перезапуск по клику/касанию оверлея
+overlay.addEventListener('click',      restart);
+overlay.addEventListener('touchstart', e => { e.preventDefault(); restart(); }, { passive:false });
+
+// при изменении размера окна — пересоздаём игру
+window.addEventListener('resize', () => { setupSize(); resetGame(); });
+
+/* ================== Запуск ================== */
+setupSize();
+resetGame();
+updateHud();
+
+function loop() {
+  step();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+
+</body>
+</html>

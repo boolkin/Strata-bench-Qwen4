@@ -1,0 +1,585 @@
+The user is asking for a complete single-file tower defense game. Let me write a polished, comprehensive implementation. Main features:
+
+- Winding path (procedural waypoints)
+- 4 tower types: Gunner (basic), Cannon (splash), Frost (slow), Sniper (long range, high damage), maybe also an anti-air Tesla? Need to handle flying enemies — all towers except Cannon should be able to hit air? Let's do this: Gunner hits air+ground, Cannon ground only, Frost hits both, Sniper hits both but with a slow fire rate. Or maybe Tesla for anti-air. Keep it at 4 types: Gunner, Cannon (splash, ground only), Frost (slow, hits both), Sniper (long range, high damage, hits both).
+- 5 enemy types: Grunt, Runner (fast), Tank (armored — damage reduction), Flyer (flying, ignores path? flies straight), Healer or Shield. Let's do: Grunt, Runner, Armored, Flyer, Boss (giant). That's 5 including the boss.
+- 20 waves, boss every 5 waves (5, 10, 15, 20).
+- Economy: gold from kills, gold for towers, sell option, upgrades (3 levels).
+- Range preview when placing/selecting.
+- Particles: explosions, muzzle flash, death effects.
+- WebAudio sound effects: shot, explosion, hit, place, sell, wave start, enemy death, game over, victory.
+- Pause button, 2x speed.
+- Game over/victory overlay.
+- All procedural, no assets.
+
+UI: top bar with gold, lives, wave, buttons. Tower selection panel at bottom or side. Canvas game.
+
+Let me write compact but polished code. Use requestAnimationFrame with a fixed-timestep-ish approach scaled by speed.
+
+Path: define waypoints that snake across the canvas. Enemies move along the path; flyers move along a straight line from spawn to exit (or follow the path but in a straight line — simpler: flyers follow a straight line from the left edge to the right edge).
+
+Path waypoints for a 960x600 canvas:
+(0,120) → (700,120) → (700,300) → (150,300) → (150,480) → (820,480) → (820,220) → (960,220)? Let's make it a nice winding path. Actually the exit should be at the edge. Let's do:
+(-40,100) → (760,100) → (760,260) → (160,260) → (160,420) → (760,420) → (760,540)... hmm, exit at the right edge: (960+40, 540)? Let's do:
+wp = [(-40,90),(720,90),(720,250),(180,250),(180,410),(720,410),(720,530),(1000,530)]
+A nice snake shape.
+
+Tower placement: grid-based? Free placement with collision against the path (can't place within a certain distance of the path) and against other towers. Grid cells (40px) are cleaner. Let's do a 40px grid; check that the cell center isn't too close to the path.
+
+Towers:
+- Gunner: cost 50, range 110, damage 8, rate 2.5/s, hits air. Upgrade: +damage, +range.
+- Cannon: cost 90, range 120, splash 50, damage 25, rate 0.8/s, ground only.
+- Frost: cost 70, range 100, damage 3, slow 45% for 1.5s, rate 1.2/s, hits both.
+- Sniper: cost 120, range 260, damage 60, rate 0.45/s, hits both.
+
+Upgrades: max level 3, cost scales, damage *1.5, range +10%, rate +15% per level.
+
+Sell: 70% of investment.
+
+Enemies:
+- Grunt: hp 40, speed 55, gold 6
+- Runner: hp 25, speed 100, gold 5
+- Armored: hp 120, speed 40, armor 4 (flat reduction), gold 12
+- Flyer: hp 50, speed 75, flying, gold 10
+- Boss: hp 1200+, speed 30, armor 3, gold 100
+
+HP scales with wave: hp * (1 + wave*0.15) or exponential.
+
+Waves: procedurally generated composition. 20 waves. Boss on 5/10/15/20.
+
+Projectiles: gunner bullets are fast, cannon shells are parabolic-ish (just move to target position, splash on impact), sniper is instant-hit (tracer), frost is a shard.
+
+Particles: explosion rings, sparks, death puffs, muzzle flash.
+
+Audio: WebAudio oscillator-based SFX functions: shoot (short square wave blip), explosion (noise burst with lowpass), hit, place (chirp), sell, waveStart (fanfare arpeggio), boss, gameover, victory. Master gain, resume on first interaction.
+
+Targeting: "first" along the path (most progress). Flying enemies have progress along a straight line.
+
+Game state: playing, paused, gameover, victory. Speed 1 or 2.
+
+UI: HTML overlay divs for HUD and tower buttons, canvas below. Click tower button to enter placement mode; ghost follows mouse with range circle; green/red validity. Click to place. Click existing tower to select: show range, upgrade/sell buttons in side panel.
+
+Let me write it all. Keep the code organized. Single file.
+
+Let me draft:
+
+```html
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>...</title><style>...</style></head>
+<body>
+<div id="wrap">
+ <div id="hud">...</div>
+ <canvas id="game" width="960" height="600"></canvas>
+ <div id="panel">tower buttons</div>
+</div>
+<script>...</script>
+</body>
+</html>
+```
+
+Actually simpler: canvas 960x600, HUD as HTML on top, tower shop as HTML buttons on bottom. Selection panel appears as a floating div or fixed panel.
+
+Game loop:
+
+```js
+let last=0;
+function frame(t){
+  const dt=Math.min((t-last)/1000,0.05); last=t;
+  if(state==='playing'){ for(let i=0;i<speed;i++) update(dt); }
+  render();
+  requestAnimationFrame(frame);
+}
+```
+
+Update: wave spawner, enemies, towers, projectiles, particles.
+
+Wave system: waveActive, spawn queue with timers. Between waves: auto-start countdown or "Start Wave" button. Let's do a "Start Wave" button + auto-start after a delay? Keep the button; early-start bonus gold. Simple: button to start next wave; + bonus gold on wave clear.
+
+Enemy movement: each enemy has a pathIndex, pos, dist along path. Precompute cumulative lengths. Progress = total distance traveled. Flyers: straight line from (-40, random y) to (1000, same y)? Or to exit. Simplest: flyers fly straight across at a fixed y; progress = x distance. Reaches end → lose a life.
+
+Armor: damage = max(1, dmg - armor).
+
+Slow effect: enemy.slow = {factor, time}.
+
+Boss abilities: maybe just big HP and armor. Give the boss a "shield regen"? Keep it simple: huge HP, spawns... no, keep it simple.
+
+Drawing:
+- Background: dark grass with subtle procedural texture (pre-rendered offscreen canvas with noise dots).
+- Path: thick tan line along waypoints with a darker border.
+- Towers: procedural shapes per type, level shown as pips.
+- Enemies: circles/shapes with HP bars; armored has plating; flyers have wings/shadow.
+- Effects.
+
+Sound: create AudioContext lazily on first user gesture.
+
+Let me write the SFX:
+
+```js
+function sfx(type){...}
+function beep(freq,dur,type,vol,slide){...}
+function noise(dur,vol,filterFreq){...}
+```
+
+Shoot sound per tower: gunner is a low-pitched blip, cannon is a thud, frost is a shimmer, sniper is a sharp crack.
+
+Now let me write the whole thing carefully. Aim for quality but manageable length (~700-900 lines).
+
+Details:
+
+Grid: cell = 40. Placement check: distance from cell center to path segments > 34 (path width ~36 + margin), and cell not occupied, and inside canvas.
+
+Path distance: point-to-segment distance function.
+
+Tower definitions:
+
+```js
+const TOWERS={
+ gunner:{name:'Gunner',cost:50,range:110,dmg:8,rate:2.2,color:'#4fc3f7',air:true,proj:'bullet'},
+ cannon:{name:'Cannon',cost:90,range:130,dmg:26,rate:0.8,color:'#ff8a65',air:false,splash:55,proj:'shell'},
+ frost:{name:'Frost',cost:70,range:100,dmg:4,rate:1.4,color:'#80deea',air:true,slow:{f:0.45,t:1.6},proj:'shard'},
+ sniper:{name:'Sniper',cost:120,range:260,dmg:65,rate:0.45,color:'#ce93d8',air:true,proj:'tracer'},
+};
+```
+
+Upgrade cost: base cost * 0.8 * level. Max level 3. Per level: dmg*=1.6, range*=1.12, rate*=1.15.
+
+Enemy definitions:
+
+```js
+const ENEMIES={
+ grunt:{hp:42,spd:55,gold:5,r:11,color:'#aed581'},
+ runner:{hp:26,spd:105,gold:5,r:9,color:'#fff176'},
+ armor:{hp:130,spd:38,gold:12,r:13,color:'#b0bec5',armor:4},
+ flyer:{hp:55,spd:78,gold:9,r:10,color:'#f48fb1',fly:true},
+ boss:{hp:1400,spd:28,gold:120,r:22,color:'#ef5350',armor:5,boss:true},
+};
+```
+
+HP scale: mult = 1 + (wave-1)*0.22, maybe also *1.06^wave. Use hpMul = 1 + (wave-1)*0.25 + Math.pow(1.09, wave)-1... keep it: hpMul = 1 + (wave-1)*0.28. Boss wave also has a multiplier. Gold reward scales slightly.
+
+Wave composition generator:
+
+```js
+function buildWave(w){
+ const q=[];
+ const push=(type,count,gap)=>{for(let i=0;i<count;i++)q.push({type,gap});};
+ if(w%5===0){ push('boss', Math.floor(w/5), 3); push('grunt',6+w, 0.7); ... }
+ else { mix based on w }
+}
+```
+
+Let me write a decent generator:
+
+- Always some grunts: 6 + w
+- Runner from wave 3: (w-2)*2
+- Armored from wave 4: floor((w-3)/1.5)
+- Flyer from wave 6: w-4
+- Boss wave: boss count = w/5 (1, 2, 3, 4), reduced others.
+
+Spawn interval ~0.8s, decreasing.
+
+Lives: 20. Leak: grunt/runner 1, armored 2, flyer 1, boss 5? Simpler: all 1 except boss 5.
+
+Economy: start gold 120 (enough for 2 gunners or so). Wave clear bonus: 20 + wave*3. Kill gold * (1+wave*0.02)? Keep it simple.
+
+Selection/upgrade UI: clicking a tower shows a panel div with upgrade button (cost) and sell button, plus stats. Place the panel as an absolute div to the right of the canvas, or floating near the tower. Let's do a fixed side panel area on the right... actually, layout: canvas centered, HUD bar above, shop bar below. Selected tower panel: floating div positioned near the tower (clamped). Simpler: fixed info box in the shop bar area that swaps content. Let's do a floating panel — looks polished.
+
+Hover: show range for existing towers on hover? Only when selected or in placement mode.
+
+Speed button toggles 1x/2x, pause button.
+
+Game over overlay div with restart. Victory overlay after clearing wave 20.
+
+Particles: {x,y,vx,vy,life,maxLife,size,color,type:'spark'|'ring'|'text'}. Floating gold text on kill.
+
+Muzzle flash: brief line/flash.
+
+Tracer: instant-hit with a fading line effect.
+
+Cannon shell: projectile that moves to target's predicted position; on impact, splash damage to all ground enemies within radius + ring particle + shake? Maybe a small screen shake.
+
+Frost: hits target, applies slow, small AoE slow? Keep it single-target slow + small splash slow. Single-target is fine.
+
+Enemy draw:
+- Grunt: circle with dark outline.
+- Runner: triangle pointing in direction of travel.
+- Armored: circle with gray plating arcs/rivets.
+- Flyer: circle with flapping wings (two ellipses), draw shadow offset below.
+- Boss: large circle, spikes, crown? Pulsing.
+
+HP bar above when damaged.
+
+Slow tint: bluish overlay.
+
+OK, let me write the code. Be careful with targeting: tower picks the enemy in range with the max progress. Flying enemies have progress along the straight line.
+
+Flying path: spawn at (-40, y0), y0 random 80..520, fly to (1000, y0). Progress = x+40.
+
+Ground enemies follow waypoints.
+
+Path length precomputed; enemy.dist; position from dist via lookup.
+
+```js
+function pathPos(d){ // d along path
+  for(let i=0;i<segs.length;i++){ if(d<=segs[i].len){...} d-=...}
+}
+```
+
+Enemy update: effSpd = spd * (slowT>0? slowF:1); dist += effSpd*dt; if dist>=totalLen → leak.
+
+Tower firing: cooldown; find target; fire projectile or instant.
+
+Projectile update: home to target (if target dead, continue to last position); on reach → apply damage.
+
+Damage function: dmg - armor (min 1), hp-=; if dead → gold, particles, sound, remove.
+
+Now HUD: gold, lives, wave x/20, buttons: Start Wave, Pause, Speed, maybe Mute. Add a mute toggle — nice touch.
+
+Let me write the final code. Careful with completeness.
+
+Also "range preview when placing": ghost tower with green/red range circle. Yes.
+
+Sound design:
+
+```js
+let AC=null, muted=false;
+function ac(){ if(!AC) AC=new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==='suspended')AC.resume(); return AC;}
+function tone(f,dur,type='square',vol=0.15,slide=0){...}
+function noiseBurst(dur,vol,fc){...}
+```
+
+SFX map:
+- shootGunner: tone(880→?, 0.05,'square',0.06)
+- shootCannon: noiseBurst(0.15,0.2,600) + tone(120,0.15,'sine')
+- shootFrost: tone(1400,0.12,'sine',0.08, -600)
+- shootSniper: noiseBurst(0.08,0.25,2000)+tone(200,0.1,'sawtooth')
+- hit: tone(200,0.05,...)
+- die: tone(300→80,'triangle')
+- explode: noiseBurst(0.3,0.3,400)
+- place: tone(500,0.1,'sine',+200 slide)
+- sell: descending
+- wave: arpeggio
+- boss: low rumble
+- lose life: buzzer
+- gameover: descending arpeggio
+- victory: rising arpeggio
+- upgrade: rising chirp
+- error: low buzz
+
+Throttle shot sounds to avoid overload: track lastShotSound time per frame; limit sounds per frame.
+
+OK, writing it all.
+
+Render order: bg, path, placement grid highlight, towers (below enemies? towers on grid, enemies on path — draw towers then enemies then projectiles then particles), range circle for selected/ghost, HUD is HTML.
+
+Screen shake variable.
+
+Let me write the code now, final version.
+
+Wave start button disabled during a wave. Show "Wave incoming" countdown? Add auto-start 12s after clear? Keep manual + show a hint.
+
+Actually let's do this: after wave clear, button re-enables with "Start Wave N" label and gives bonus gold with a floating text.
+
+Edge case: enemies still alive when wave starts? Can't happen since button disabled until wave cleared.
+
+Victory: wave 20 cleared and no enemies → victory overlay.
+
+Write the code:
+
+```js
+const W=960,H=600,CELL=40;
+const canvas=document.getElementById('cv'),ctx=canvas.getContext('2d');
+```
+
+Path waypoints:
+```js
+const PATH=[[-40,90],[720,90],[720,250],[180,250],[180,410],[720,410],[720,530],[1000,530]];
+```
+Hmm, last y=530 close to bottom 600, fine.
+
+Check path cells: cells whose center is within 36 of any segment are blocked.
+
+Point-to-segment distance:
+
+```js
+function distSeg(px,py,ax,ay,bx,by){...}
+```
+
+Tower occupancy: map "cx,cy" → tower.
+
+Enemy class as plain object.
+
+Let me write the whole thing now. Estimate ~800 lines. Go.
+
+Boss every 5 waves: waves 5, 10, 15, 20 with 1, 2, 3, 4 bosses.
+
+Wave generator:
+
+```js
+function buildWave(w){
+  const q=[];
+  const add=(t,n,gap)=>{for(let i=0;i<n;i++)q.push({t,gap});};
+  if(w%5===0){
+    add('boss',w/5,4);
+    add('armor',Math.floor(w/2),0.9);
+    add('runner',8,0.5);
+    if(w>=10)add('flyer',6,0.7);
+  } else {
+    add('grunt',5+w,Math.max(0.35,0.9-w*0.02));
+    if(w>=3)add('runner',Math.floor(w*1.2),0.45);
+    if(w>=4)add('armor',Math.floor((w-2)/2),1.0);
+    if(w>=6)add('flyer',w-4,0.8);
+  }
+  // shuffle-ish interleave: simple interleave
+  return q;
+}
+```
+
+Interleave: sort by random key to mix types. Good.
+
+Spawn: spawnTimer; when <=0 and queue not empty, pop and spawn, timer = item.gap.
+
+HP multiplier: `1+(w-1)*0.3 + Math.pow(1.07,w)-1`? Let's do: hpMul = 1 + (w-1)*0.35. Wave 20: ~7.65x. Boss base 1400 → wave 20 boss 1400*7.65 ≈ 10700, 4 bosses... too much. Boss HP scaling: use hpMul but bosses use a gentler scale: bossMul = 1+(w-1)*0.18 → wave 20: 4.4x → 6200 each, 4 of them. With upgraded towers should be OK. Gold too: goldMul = 1+(w-1)*0.05.
+
+Damage numbers: sniper lvl3: 65*1.6^2≈166, rate 0.45*1.15^2≈0.6 → ~100 dps. Gunner lvl3: 8*2.56≈20, rate 2.9 → 58 dps. Cannon lvl3: 26*2.56≈67 splash. Should be fine.
+
+Total gold: track rough balance; give decent kill gold and wave bonus. Start 130.
+
+Lives 20.
+
+OK, code time. Let me write it all out carefully.
+
+For the selection panel, I'll create a div #selPanel positioned absolutely within the wrap, shown when a tower is selected, containing name, level, dmg/rate/range, upgrade button (with cost) and sell button.
+
+Shop buttons: show cost, key shortcut 1-4, right-click/Esc to cancel placement.
+
+Keyboard: 1-4 select tower, Space pause, F fast, Esc cancel, N next wave? Add.
+
+Mute button 🔊.
+
+OK let me write the final answer. I'll make the code as bug-free as possible. Main risk areas: path position lookup, targeting, panel positioning.
+
+pathPos:
+
+```js
+const segs=[];let totalLen=0;
+for(let i=0;i<PATH.length-1;i++){const [ax,ay]=PATH[i],[bx,by]=PATH[i+1];const len=Math.hypot(bx-ax,by-ay);segs.push({ax,ay,bx,by,len,start:totalLen});totalLen+=len;}
+function pathPos(d){
+  if(d<=0){const s=segs[0];return{x:s.ax,y:s.ay,a:Math.atan2(s.by-s.ay,s.bx-s.ax)};}
+  for(const s of segs){ if(d<=s.start+s.len){const t=(d-s.start)/s.len;return{x:s.ax+(s.bx-s.ax)*t,y:s.ay+(s.by-s.ay)*t,a:Math.atan2(s.by-s.ay,s.bx-s.ax)};}}
+  const s=segs[segs.length-1];return{x:s.bx,y:s.by,a:0};
+}
+```
+
+Enemy update:
+
+```js
+e.slowT-=dt;
+const sp=e.spd*(e.slowT>0?e.slowF:1);
+e.dist+=sp*dt;
+if(e.fly){e.x=e.sx+e.dist;e.y=e.sy; if(e.x>W+40) leak;}
+else{const p=pathPos(e.dist);e.x=p.x;e.y=p.y;e.a=p.a; if(e.dist>=totalLen) leak;}
+```
+
+Flyer spawn: sy random 70..530, sx=-40. Progress for targeting = dist.
+
+Tower update:
+
+```js
+t.cool-=dt;
+if(t.cool<=0){
+  const target=pickTarget(t);
+  if(target){fire(t,target);t.cool=1/t.rate;}
+}
+```
+
+pickTarget: max dist among enemies with dist2 <= range^2 and (def.air || !e.fly).
+
+Projectiles:
+
+```js
+{x,y,tx,ty,target,spd,dmg,type,...}
+update: if target alive, tx,ty=target.x,y. Move; if reached: impact.
+```
+
+Cannon: impact at fixed point → splash to ground enemies within splash radius.
+Frost: impact → damage + slow target.
+Bullet: damage target (if dead, just fizzle with small spark).
+Sniper: instant — create tracer effect, damage immediately.
+
+Tracer effect: effects array {type:'tracer',x1,y1,x2,y2,life}.
+
+Muzzle flash: {type:'flash',x,y,a,life}.
+
+Particles on death: colored sparks; ring on explosion; floating text for gold.
+
+Screen shake: shake=amount; render translates by random*shake; shake decays.
+
+OK let me write render functions.
+
+Background: offscreen canvas generated once: dark green gradient + random dots + subtle grid.
+
+Path draw: stroke with lineWidth 38 dark brown, then 30 tan, dashed center line? Plus start/end markers.
+
+Tower draw per type with level pips (small dots).
+
+- Gunner: blue square base + rotating barrel toward target angle (store t.angle).
+- Cannon: orange, wider barrel.
+- Frost: cyan crystal (diamond).
+- Sniper: purple, long thin barrel + scope dot.
+
+Store t.angle updated to target angle when firing/tracking.
+
+Enemy HP bar: width 2*r.
+
+Ghost placement: mouse cell, valid check, draw range circle + semi-transparent tower.
+
+HUD updates via DOM each frame (cheap: only when changed, or just set textContent every frame — fine).
+
+Game over: state='over', show overlay with wave reached; restart button reloads state (reinit function).
+
+Victory similar.
+
+init() resets everything.
+
+Also handle canvas mouse coords with scaling (canvas is fixed size; use getBoundingClientRect).
+
+Write HTML/CSS: dark theme, centered, nice font.
+
+OK, let me write the final file. Careful with completeness.
+
+Sound throttle: `let sndBudget=0;` reset each frame in update? With 2x speed update runs twice per frame; reset in frame(). In sfx check budget>0.
+
+Now let me write it all out.
+
+Upgrade cost: `Math.round(def.cost*0.8*level)` for level 1→2 and 2→3. Track t.invested for sell.
+
+Sell refund 70%.
+
+Stats display: dmg, rate, range.
+
+Also show enemy info? Skip.
+
+Wave preview: show next wave composition? Nice: text on start button "Start Wave 5 — BOSS!". Add boss indicator.
+
+OK, code:
+
+I'll write ~850 lines. Let's go.
+
+One more detail: "Start Wave" early bonus: +gold = remaining? No countdown, so no bonus. Skip.
+
+Pause overlay text drawn on canvas.
+
+Also prevent context menu on canvas for right-click cancel.
+
+Writing now.
+
+For flying enemy wings: draw two ellipses flapping with sin(time*20).
+
+Boss draw: bigger, spikes around, pulsing glow.
+
+Armored: draw hexagonal-ish plate: gray circle + darker inner + rivets.
+
+Runner: triangle.
+
+Grunt: circle + eyes? Keep simple with outline.
+
+Enemy health bar always shown when hp<max.
+
+Slow effect: draw light blue ring/tint.
+
+OK final code.
+
+```js
+// state
+let gold,lives,wave,state,speed,enemies,towers,projs,parts,fx,queue,spawnT,waveActive,sel,placing,mouse,shake,time;
+```
+
+init():
+
+```js
+function init(){
+ gold=130;lives=20;wave=0;state='play';speed=1;
+ enemies=[];towers=[];projs=[];parts=[];fx=[];queue=[];spawnT=0;waveActive=false;sel=null;placing=null;shake=0;time=0;
+ occupied={};
+ hideOverlays();
+}
+```
+
+update(dt):
+
+```js
+time+=dt;
+if(waveActive){
+ if(queue.length){spawnT-=dt;if(spawnT<=0){const it=queue.shift();spawnEnemy(it.t);spawnT=it.gap;}}
+ else if(enemies.length===0){waveCleared();}
+}
+```
+
+Wave clear: bonus gold, waveActive=false, if wave===20 victory.
+
+startWave(): wave++; queue=buildWave(wave); shuffle; waveActive=true; spawnT=0.5; sfx wave (boss fanfare if boss wave).
+
+leak(e): lives -= e.def.boss?5:1; sfx; shake; remove; if lives<=0 gameover.
+
+Kill: gold += reward; floating text; particles; sfx die.
+
+damage(e,dmg,src): dmg=Math.max(1,dmg-e.armor); e.hp-=dmg; hit flash e.flash=0.1; if hp<=0 kill.
+
+OK. Writing the final answer now. Include everything, make sure no syntax errors. Careful mentally.
+
+Also DOM:
+
+```html
+<div id="hud">
+ <span>💰 <b id="gold"></b></span>
+ <span>❤️ <b id="lives"></b></span>
+ <span>🌊 Wave <b id="wave"></b>/20</span>
+ <button id="btnWave">Start Wave</button>
+ <button id="btnPause">⏸ Pause</button>
+ <button id="btnSpeed">⏩ 1x</button>
+ <button id="btnMute">🔊</button>
+</div>
+<div id="shop"> buttons per tower </div>
+<div id="selPanel"></div>
+<div id="overlay"></div>
+```
+
+Shop buttons built in JS from TOWERS.
+
+Placement: click shop button sets placing=key (toggle). Canvas click: if placing → try to place; else check tower at cell → select; else deselect.
+
+Canvas mousemove tracks mouse {x,y}.
+
+selPanel positioned near tower: left = tower.x+30 clamped, top = tower.y-... within wrap.
+
+Overlay for gameover/victory with stats and restart button.
+
+Keyboard handlers.
+
+OK, writing final. Also make sure `requestAnimationFrame(frame)` starts after init.
+
+Double-check buildWave interleave: create array, sort with random, but boss first? Boss first is dramatic — put boss at head. Let's do: boss entries with gap 3.5, others shuffled, concat boss first.
+
+Spawn gap: grunt gap = Math.max(0.35, 0.95 - w*0.025).
+
+Runner count: floor(w*1.3), armor: floor((w-1)/2), flyer: max(0,w-4).
+
+Wave 20 non-boss? Wave 20 is boss wave. Fine.
+
+Boss waves: boss w/5, armor floor(w/2), runner 10, flyer w>=10? 8.
+
+OK, writing.
+
+Frost slow: e.slowF=0.45 (speed multiplier), e.slowT=1.6. Upgrade improves? Keep same, maybe slowF stronger at lvl3: f = 0.5 - level*0.05... keep simple, fixed.
+
+Cannon can't hit air — note in shop tooltip.
+
+Tower stats per level: dmg = base*1.6^(lvl-1), range=base*1.12^(lvl-1), rate=base*1.15^(lvl-1).
+
+Let me write the code out.
+
+function towerStats(t){const d=TOWERS[t.type];const l=t.lvl-1;return{dmg:d.dmg*Math.pow(1.6,l),range:d.range*Math.pow(1.12,l),rate:d.rate*Math.pow(1.15,l)};}
+
+OK. Final writeup with a short intro and the file. Minimal prose.

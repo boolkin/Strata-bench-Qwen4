@@ -1,0 +1,17 @@
+Let's create a Mastermind game in a single HTML file that includes CSS and JS. Requirements:
+
+- Game field (history) is at the top, bottom-aligned, with the latest attempt at the very bottom
+- Current attempt block below that
+- Control panel at the very bottom: 6 colored circles (3+3 in 2 rows), to the right of that 2 buttons ("Проверить" / "Убрать") stacked vertically, and at the very bottom a "Новая игра" button
+- Feedback pegs: black = correct color and position, white = correct color but wrong position
+- On win: display the number of attempts and the correct combination
+- Responsive, mobile-friendly
+- Single file
+
+Let's write clean code.
+
+Feedback algorithm: standard Mastermind — first count exact matches, then count the remaining colors by minimum multiplicity.
+
+History rows: number, 4 color circles, feedback pegs (4 small circles). The field scrolls, but rows are pinned to the bottom — use flex with justify-content: flex-end and overflow-y: auto.
+
+Let's write the code.

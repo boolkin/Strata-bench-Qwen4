@@ -1,0 +1,15 @@
+{
+  "profile": "p1",
+  "profile_title": "Профиль 1 — IQ4_XS",
+  "task": "memory",
+  "task_title": "Memory",
+  "seed": 60602,
+  "status": "pass",
+  "note": "",
+  "gen_tps": 101.6,
+  "gen_n": 3414,
+  "reasoning_n": 1815,
+  "prompt_n": 4,
+  "wall_s": 33.64770000000001,
+  "finish": "stop"
+}

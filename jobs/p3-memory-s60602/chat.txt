@@ -1,0 +1,68 @@
+Вот игра в одной файле, ~60 строк:
+
+```html
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мемори</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#e8f0f7;margin:0;padding:12px;color:#314}
+.wrap{max-width:460px;margin:auto}
+h1{font-size:22px;text-align:center;margin:8px 0}
+.stats{display:flex;justify-content:space-between;font-size:14px;margin-bottom:10px;color:#567}
+.board{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.card{aspect-ratio:1;background:#fff;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:clamp(20px,6vw,34px);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.1);transition:transform .2s;-webkit-tap-highlight-color:transparent}
+.card:hover{transform:scale(1.04)}
+.card span{opacity:0;transition:opacity .3s}
+.card.open span{opacity:1}
+.card.ok{background:#dcf8e6;box-shadow:none}
+#msg{text-align:center;font-size:20px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Мемори</h1>
+<div class="stats"><span id="mv">Ходы: 0</span><span id="tm">0:00</span></div>
+<div id="board"></div>
+<div id="msg" hidden>🎉 Победа!</div>
+</div>
+<script>
+const S=['🍎','🍐','🍒','🍇','🌟','⚡','🎈','🐟'];
+let picked=[],moves=0,secs=0,timer=null;
+const board=document.getElementById('board');
+[...S,...S].sort(()=>Math.random()-.5).forEach(s=>{
+  const c=document.createElement('div');
+  c.className='card';c.dataset.s=s;c.innerHTML=`<span>${s}</span>`;
+  c.onclick=click;board.append(c);
+});
+function click(){
+  if(this.classList.contains('open')||this.classList.contains('ok')||picked.length===2)return;
+  this.classList.add('open');picked.push(this);
+  if(picked.length===2){
+    moves++;document.getElementById('mv').textContent='Ходы: '+moves;
+    if(timer===null){timer=setInterval(()=>{secs++;document.getElementById('tm').textContent=Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0')},1000)}
+    const[a,b]=picked;
+    setTimeout(()=>{
+      if(a.dataset.s===b.dataset.s){a.classList.add('ok');b.classList.add('ok');picked=[];
+        if(document.querySelectorAll('.ok').length===16){clearInterval(timer);document.getElementById('msg').hidden=false;}
+      }else{a.classList.remove('open');b.classList.remove('open');picked=[];}
+    },600);
+  }
+}
+</script>
+</body>
+</html>
+```
+
+Ключевые решения:
+
+- **Символы** — эмодзи, без внешних ресурсов, работают везде.
+- **Переворот** — через класс `.open` с плавным `opacity`-transitionом, без 3D-анимации (проще и быстрее).
+- **Ходы** считаются как пары переворотов (не клики), таймер стартует при первой паре.
+- **Защита от лишний кликов**: уже открытые, совпавшие и «две в сравнении» блокируются одним guard-строкой.
+- **Адаптивность**: `aspect-ratio:1` + `grid` + `clamp()` — карточки и шрифт масштабируются под ширину экрана без медиазапросов.
+- **Победа**: подсчёт `.ok`-карточек == 16, таймер останавливается, показывается сообщение.
+
+Символы можно заменить на свои — просто поменяй массив `S`.

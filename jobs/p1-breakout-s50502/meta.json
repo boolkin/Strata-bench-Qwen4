@@ -1,0 +1,15 @@
+{
+  "profile": "p1",
+  "profile_title": "Профиль 1 — IQ4_XS",
+  "task": "breakout",
+  "task_title": "Arkanoid / Breakout",
+  "seed": 50502,
+  "status": "pass",
+  "note": "",
+  "gen_tps": 99.1,
+  "gen_n": 10881,
+  "reasoning_n": 6645,
+  "prompt_n": 82,
+  "wall_s": 110.1369,
+  "finish": "stop"
+}

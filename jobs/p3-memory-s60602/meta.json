@@ -1,0 +1,15 @@
+{
+  "profile": "p3",
+  "profile_title": "Профиль 3 — Compact q4lite",
+  "task": "memory",
+  "task_title": "Memory",
+  "seed": 60602,
+  "status": "fail",
+  "note": "Огромные карточки, не играбельно",
+  "gen_tps": 57.3,
+  "gen_n": 4291,
+  "reasoning_n": 3289,
+  "prompt_n": 119,
+  "wall_s": 75.2198,
+  "finish": "stop"
+}
