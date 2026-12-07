@@ -22,7 +22,7 @@
 
 ### Софт
 
-- Strata Terminal 0.2.28.
+- Strata Terminal 0.2.28 (build 0.1.75.2).
 - Движок `strata-q4-lite` 0.1.75.1, сборка `linux-x86_64-cuda-cuda13`
   (636 МБ).
 - Веб-чат: `http://127.0.0.1:8090/`, OpenAI API:

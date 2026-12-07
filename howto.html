@@ -7,7 +7,7 @@
 <p><a href="index.html">← К отчёту</a> · <a href="howto.md">Markdown</a></p>
 <div class="note">Это наш опыт на RTX 3070 8 ГБ / 30 ГБ RAM. Пути и имя диска — примеры с нашей машины; подставь свои.</div>
 <h1>Как мы запустили Qwen4-35B-A3B на Strata — алгоритм и переносимая папка</h1>
-<p>Дата: 2026-12-06/07 Машина: RTX 3070 8 ГБ, 30 ГБ RAM, драйвер 595.112.07 (CUDA 13.2), Linux x86_64 Strata: Terminal 0.2.28, движок <code>strata-q4-lite</code> 0.1.75.1 cuda13 Модель: <code>Qwen4-35B-A3B-UD-IQ4_XS</code> (Unsloth), 34.7 ГБ Итог: ~102 t/s в среднем на universal bench (94–110; короткие ответы 80–88), 64K контекст, KV int8, MTP on, один слот.</p>
+<p>Дата: 2026-12-06/07 Машина: RTX 3070 8 ГБ, 30 ГБ RAM, драйвер 595.112.07 (CUDA 13.2), Linux x86_64 Strata: Terminal 0.2.28 (build 0.1.75.2), движок <code>strata-q4-lite</code> 0.1.75.1 cuda13 Модель: <code>Qwen4-35B-A3B-UD-IQ4_XS</code> (Unsloth), 34.7 ГБ Итог: ~102 t/s в среднем на universal bench (94–110; короткие ответы 80–88), 64K контекст, KV int8, MTP on, один слот.</p>
 <hr>
 <h2>1. Короткий алгоритм</h2>
 <pre><code class="language-sh"># 1. Поставить Strata Terminal (без sudo, в ~/.local)

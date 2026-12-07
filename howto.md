@@ -2,7 +2,7 @@
 
 Дата: 2026-12-06/07  
 Машина: RTX 3070 8 ГБ, 30 ГБ RAM, драйвер 595.112.07 (CUDA 13.2), Linux x86_64  
-Strata: Terminal 0.2.28, движок `strata-q4-lite` 0.1.75.1 cuda13  
+Strata: Terminal 0.2.28 (build 0.1.75.2), движок `strata-q4-lite` 0.1.75.1 cuda13  
 Модель: `Qwen4-35B-A3B-UD-IQ4_XS` (Unsloth), 34.7 ГБ  
 Итог: ~102 t/s в среднем на universal bench (94–110; короткие ответы 80–88),
 64K контекст, KV int8, MTP on, один слот.
